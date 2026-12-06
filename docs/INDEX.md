@@ -7,6 +7,8 @@ asking a question it already answers.
 - `product/PRD.md` — the full product requirements document. Start here.
 - `product/SCOPE.md` — pillars, v1/v1.5/v2 phasing, privacy rule, foundation rules.
 - `product/ROADMAP.md` — milestones M0–M8 to v1, then v1.5/v2/v3, each with exit gates.
+- `product/WATCH-PLAN.md` — proposed Apple Watch companion: decisions taken, architecture,
+  four waves, risks and the docs that change if it is accepted. Not yet approved.
 - `product/SCREENS.md` — navigation map, every v1 screen, its layout and states, key flows,
   open UX decisions.
 
