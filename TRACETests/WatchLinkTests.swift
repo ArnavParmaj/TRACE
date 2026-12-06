@@ -38,7 +38,27 @@ private struct Boom: Error {}
 
     @Test func everyWatchCategoryExistsOnThePhone() {
         // The watch's category list is plain strings; this keeps it in step with the phone's enum.
-        #expect(["fuel", "food", "parts", "parking", "other"] == ExpenseCategory.allCases.map(\.rawValue))
+        #expect(WatchAmount.categories == ExpenseCategory.allCases.map(\.rawValue))
+    }
+
+    @Test func rupeesBecomePaiseAndStayInRange() {
+        #expect(WatchAmount.paise(rupees: 500) == 50_000)
+        #expect(WatchAmount.paise(rupees: -5) == 0)
+        #expect(WatchAmount.paise(rupees: .max) == 999_999_900)   // capped, never overflows
+        #expect(WatchAmount.presets == [100, 200, 500, 1000])
+    }
+
+    @Test func theCrownStepsGrowByTens() {
+        #expect([0, 1, 999, 1000, 1001, 1900, 1901, 2800].map { WatchAmount.rupees(steps: $0) }
+                == [0, 1, 999, 1000, 1010, 10_000, 10_100, 100_000])
+        #expect(WatchAmount.rupees(steps: WatchAmount.maxSteps) == WatchAmount.maxRupees)
+        #expect(WatchAmount.rupees(steps: WatchAmount.maxSteps + 50) == WatchAmount.maxRupees)
+        #expect(WatchAmount.maxSteps < 6000)   // a small detent table: ten million killed the app
+    }
+
+    @Test func aPresetLandsOnItsOwnAmount() {
+        for p in WatchAmount.presets { #expect(WatchAmount.rupees(steps: WatchAmount.steps(forRupees: p)) == p) }
+        #expect(WatchAmount.steps(forRupees: 500) == 500)
     }
 
     // MARK: saving
