@@ -34,7 +34,7 @@ struct DocumentSheet: View {
     var body: some View {
         VStack(spacing: 0) {
         SheetBar(title: isNew ? "NEW DOCUMENT" : "DOCUMENT")
-        ScrollView {
+        RevealScroll {
             VStack(alignment: .leading, spacing: 16) {
                 Text(isNew ? "ADD DOCUMENT" : kind.label.uppercased())
                     .font(.oswald(28, .bold, relativeTo: .largeTitle)).tracking(1.6).foregroundStyle(Color.ink)
@@ -65,7 +65,6 @@ struct DocumentSheet: View {
             }
             .padding(20)
         }
-        .scrollDismissesKeyboard(.interactively)
         .pinnedSave(isNew ? "SAVE DOCUMENT" : "SAVE CHANGES", action: save)
         }
         .alert("Remove \(kind.label)?", isPresented: $confirmRemove) {

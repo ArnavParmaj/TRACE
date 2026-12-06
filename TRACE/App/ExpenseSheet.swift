@@ -109,7 +109,7 @@ private struct ExpenseForm: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            ScrollView {
+            RevealScroll(target: noteFocused ? ScrollTarget("note", system: true) : keypadOpen ? ScrollTarget(field) : nil) {
                 VStack(alignment: .leading, spacing: 14) {
                     if let category { form(category) } else { grid }
                     if let error {
@@ -118,7 +118,6 @@ private struct ExpenseForm: View {
                 }
                 .padding(20)
             }
-            .scrollDismissesKeyboard(.interactively)
             if category != nil {
                 if keypadOpen && !noteFocused { keypad }
                 saveBar
@@ -257,6 +256,7 @@ private struct ExpenseForm: View {
             .overlay { Rectangle().stroke(Color.surfaceRule, lineWidth: 1) }
             .submitLabel(.done)
             .focused($noteFocused)
+            .id("note")
             .onChange(of: noteFocused) { _, focused in if focused { keypadOpen = false } }
             .onSubmit { noteFocused = false }   // Done closes the keyboard; the keypad stays shut until an amount is tapped
     }
@@ -277,6 +277,7 @@ private struct ExpenseForm: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
+        .id(f)
         .accessibilityLabel("\(label) \(value)")
     }
 
