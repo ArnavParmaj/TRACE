@@ -140,16 +140,15 @@ struct AmountView: View {
         VStack(spacing: 4) {
             Button { step = WatchAmount.nextStep(after: step); Haptic.press() } label: {
                 ZStack {
-                    DialRing(rupees: rupees, step: step)
-                    Text("₹\(rupees.formatted())").font(.oswald(rupees >= 1_000_000 ? 20 : rupees >= 100_000 ? 24 : 30, .bold)).monospacedDigit()
-                        .foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 16)
+                    Text("₹\(rupees.formatted())").font(.oswald(rupees >= 1_000_000 ? 30 : rupees >= 100_000 ? 38 : 46, .bold)).monospacedDigit()
+                        .foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 4)
                 }
-                .frame(width: 92, height: 92)
+                .frame(maxWidth: .infinity, minHeight: 92)
             }
             .buttonStyle(.plain).focusable()
-            .digitalCrownRotation($crown, from: 0, through: 100, by: 1, sensitivity: .high, isContinuous: true, isHapticFeedbackEnabled: true)
-            .accessibilityLabel("Amount \(rupees) rupees, step \(step). Double tap to change the step.")
-            Text("STEP ₹\(step.formatted()) · TAP DIAL").caption()
+            .digitalCrownRotation($crown, from: 0, through: 100, by: 1, sensitivity: .low, isContinuous: true, isHapticFeedbackEnabled: true)
+            .accessibilityLabel("Amount \(rupees) rupees, step \(step). Tap to change the step.")
+            Text("STEP ₹\(step.formatted()) · TAP NUMBER").caption()
             HStack(spacing: 6) {
                 NavigationLink(value: Route.presets) { Pill(text: "PRESETS", kind: .secondary, size: 15) }.buttonStyle(PressStyle())
                 NavigationLink(value: Route.category(rupees: rupees)) { Pill(text: "NEXT", size: 18) }.buttonStyle(PressStyle())
@@ -178,7 +177,7 @@ struct PresetsView: View {
                 Button { Haptic.press(); pick(p) } label: { TileCell(text: "₹\(p)") }.buttonStyle(PressStyle(haptic: false))
             }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 4).padding(.top, 14)
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
     }
 }
