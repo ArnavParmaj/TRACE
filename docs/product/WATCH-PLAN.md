@@ -1,6 +1,6 @@
 # Apple Watch companion: plan
 
-**Status: PROPOSED. Planning only.** Nothing here is built, and no other document has
+**Status: APPROVED.** Nothing here is built, and no other document has
 been changed to match it. Every choice below was made by the owner on 2026-12-06; the
 items under "Docs to change on approval" are what must change if this plan is accepted.
 
