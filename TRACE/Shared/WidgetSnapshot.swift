@@ -52,6 +52,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var live: Live?
     /// When the widget's LOG last ran, so its button can say LOGGED for a moment.
     var loggedAt: Date?
+    /// Watch entries the phone has saved, newest last. The watch shows SAVED only for these.
+    var acked: [UUID]?
 }
 
 /// One service task or document, as the widget words it: "CHAIN LUBE · 120 KM LEFT".

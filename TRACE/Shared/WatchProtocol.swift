@@ -9,14 +9,14 @@ enum WatchMessage: Equatable, Sendable {
     var userInfo: [String: Any] {
         switch self {
         case let .log(id, at):
-            ["kind": "log", "id": id.uuidString, "at": at.timeIntervalSince1970]
+            ["v": 1, "kind": "log", "id": id.uuidString, "at": at.timeIntervalSince1970]
         case let .expense(id, category, amountMinor, at):
-            ["kind": "expense", "id": id.uuidString, "category": category, "amount": amountMinor, "at": at.timeIntervalSince1970]
+            ["v": 1, "kind": "expense", "id": id.uuidString, "category": category, "amount": amountMinor, "at": at.timeIntervalSince1970]
         }
     }
 
     init?(userInfo i: [String: Any]) {
-        guard let kind = i["kind"] as? String, let s = i["id"] as? String, let id = UUID(uuidString: s),
+        guard (i["v"] as? Int ?? 1) == 1, let kind = i["kind"] as? String, let s = i["id"] as? String, let id = UUID(uuidString: s),
               let t = i["at"] as? TimeInterval else { return nil }
         let at = Date(timeIntervalSince1970: t)
         switch kind {

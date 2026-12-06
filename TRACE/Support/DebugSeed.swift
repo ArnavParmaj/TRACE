@@ -8,6 +8,15 @@ import SwiftData
 enum DebugSeed {
     static let title = "TEST 200 KM"
 
+    /// `-watchSample log`: drops one watch LOG into the inbox as if the watch had sent it, so the
+    /// phone side can be checked with no watch screen (S1.1). Debug only.
+    static func watchSample(_ kind: String) {
+        guard kind == "log" else { return }
+        let m = WatchMessage.log(id: UUID(), at: .now)
+        WatchInbox.store(m.userInfo, id: m.id)
+        PhoneLink.shared.drain()
+    }
+
     /// `-restoreFrom <dir>`: replace this install's store with a backed-up one, before the store opens.
     /// Every launch starts from the same data, so a seeded ride from an earlier test does not linger.
     static func restore(from dir: String) {
