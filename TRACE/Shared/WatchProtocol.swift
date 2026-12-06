@@ -48,20 +48,18 @@ enum WatchAmount {
 
     static func paise(rupees: Int) -> Int { max(0, min(rupees, maxRupees)) * 100 }
 
-    /// The crown turns in steps, not rupees: 1 rupee a step up to 1,000, then 10, 100, 1,000 and 10,000 a step.
-    /// A crown with ten million 1-rupee detents killed the watch app on load, so the range is a few thousand.
-    static func rupees(steps: Int) -> Int {
-        var r = 0, s = max(0, steps), step = 1, span = 1000
-        while s > span { r += span * step; s -= span; step *= 10; span = 900 }
-        return min(r + s * step, maxRupees)
+    /// The step the crown moves the amount by, in rupees. Tapping the dial cycles it.
+    static let steps = [1, 10, 100, 1000]
+    static func nextStep(after step: Int) -> Int {
+        steps[((steps.firstIndex(of: step) ?? -1) + 1) % steps.count]
     }
 
-    /// The first crown position that shows at least `rupees` (a preset puts the crown there).
-    static func steps(forRupees rupees: Int) -> Int {
-        var s = 0, step = 1, span = 1000, rem = min(max(0, rupees), maxRupees)
-        while rem > span * step { rem -= span * step; s += span; step *= 10; span = 900 }
-        return s + (rem + step - 1) / step
+    /// Moves `rupees` by `detents` crown clicks of `step` each, held between 1 and the cap.
+    /// `hitLimit` is true when the move was cut short, so the watch can play the limit haptic.
+    /// The crown itself has only a hundred clicks; a ten-million-click crown killed the app on load.
+    static func adjust(_ rupees: Int, by detents: Int, step: Int) -> (value: Int, hitLimit: Bool) {
+        let want = rupees + detents * step
+        let value = max(1, min(want, maxRupees))
+        return (value, value != want)
     }
-
-    static var maxSteps: Int { steps(forRupees: maxRupees) }
 }

@@ -85,6 +85,7 @@ targets:
       - TRACE/Shared/WatchOutbox.swift
       - TRACE/Bike/Due.swift
       - TRACE/Design/Tokens.swift
+      - TRACE/Design/Fonts
     dependencies:
       - target: TRACEWatchWidgets
         embed: true
