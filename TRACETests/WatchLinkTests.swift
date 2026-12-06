@@ -261,4 +261,28 @@ private struct Boom: Error {}
         #expect(d.message == .taskDone(id: d.id, taskID: task, odometerKm: nil, at: t))
         #expect(s.message == .snooze(id: s.id, taskID: task, days: WatchSnooze.days, at: t))
     }
+
+    @Test func aPendingDoneClearsTheTaskAndASavedOneLeavesItToThePhone() {
+        let id = UUID()
+        var snap = WidgetSnapshot(hasBike: true, odometerKm: 2_000, tasks: [.init(id: id, label: "Chain", lastDoneOdoKm: 1_000, lastDoneAt: t, intervalKm: 500)])
+        #expect(snap.status(of: snap.tasks[0], at: t).urgency == .overdue)
+        var e = OutboxEntry(id: UUID(), kind: .taskDone, at: t); e.taskID = id
+        var o = Outbox(entries: [e])
+        let shown = o.applying(to: snap)
+        #expect(shown.status(of: shown.tasks[0], at: t).urgency == .ok)
+        o.set(e.id, .failed)
+        #expect(o.applying(to: snap) == snap)   // a failed entry shows nothing: the task is still due
+        snap.tasks[0].lastDoneOdoKm = nil
+        o.set(e.id, .sent)
+        o.entries[0].state = .saved
+        #expect(o.applying(to: snap) == snap)   // saved: the phone's snapshot is the truth
+    }
+
+    @Test func aPendingSnoozeHidesTheTaskFromTheRing() {
+        let id = UUID()
+        let snap = WidgetSnapshot(hasBike: true, odometerKm: 2_000, tasks: [.init(id: id, label: "Chain", lastDoneOdoKm: 1_000, lastDoneAt: t, intervalKm: 500)])
+        var e = OutboxEntry(id: UUID(), kind: .snooze, at: t); e.taskID = id
+        let shown = Outbox(entries: [e]).applying(to: snap)
+        #expect(shown.tasks[0].isSnoozed(at: t) && shown.dueLines(at: t).isEmpty)
+    }
 }

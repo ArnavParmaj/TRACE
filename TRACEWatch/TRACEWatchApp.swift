@@ -49,7 +49,7 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 6) {
-                    NavigationLink(value: Route.glance) { DueRing(snapshot: link.snapshot) }.buttonStyle(.plain)
+                    NavigationLink(value: Route.glance) { DueRing(snapshot: link.display) }.buttonStyle(.plain)
                     HStack(spacing: 6) {
                         Button { path = [.logged(link.log().id)] } label: { Pill(text: "LOG") }
                             .buttonStyle(PressStyle(haptic: false))
@@ -64,9 +64,9 @@ struct HomeView: View {
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {
-                case .glance: GlanceView(snapshot: link.snapshot)
-                case .task(let id): TaskView(id: id, snapshot: link.snapshot) { entry, title, line in path = [.saved(entry.id, line: line, title: title)] }
-                case .markDone(let id): MarkDoneView(id: id, snapshot: link.snapshot) { entry, line in path = [.saved(entry.id, line: line, title: "DONE")] }
+                case .glance: GlanceView(snapshot: link.display)
+                case .task(let id): TaskView(id: id, snapshot: link.display) { entry, title, line in path = [.saved(entry.id, line: line, title: title)] }
+                case .markDone(let id): MarkDoneView(id: id, snapshot: link.display) { entry, line in path = [.saved(entry.id, line: line, title: "DONE")] }
                 case .outbox: OutboxView()
                 case .amount: AmountView()
                 case .presets: PresetsView { AmountDraft.shared.rupees = $0; path.removeLast() }

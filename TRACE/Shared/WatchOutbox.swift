@@ -65,4 +65,23 @@ struct Outbox {
             entries.removeAll { drop.contains($0.id) }
         }
     }
+
+    /// The snapshot with entries still on their way to the phone already applied, so the ring and the list
+    /// change the moment the rider confirms. Once the phone saves one, its own snapshot carries the change.
+    func applying(to snapshot: WidgetSnapshot, calendar: Calendar = .current) -> WidgetSnapshot {
+        var s = snapshot
+        for e in waiting {
+            guard let id = e.taskID, let i = s.tasks.firstIndex(where: { $0.id == id }) else { continue }
+            switch e.kind {
+            case .taskDone:
+                s.tasks[i].lastDoneOdoKm = s.odometerKm
+                s.tasks[i].lastDoneAt = e.at
+                s.tasks[i].snoozedUntil = nil
+            case .snooze:
+                s.tasks[i].snoozedUntil = calendar.date(byAdding: .day, value: WatchSnooze.days, to: calendar.startOfDay(for: e.at))
+            default: break
+            }
+        }
+        return s
+    }
 }

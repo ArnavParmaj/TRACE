@@ -11,6 +11,8 @@ final class WatchLink: NSObject, WCSessionDelegate {
     private(set) var snapshot = WidgetSnapshot.load()
     private(set) var outbox = Outbox.load()
     private(set) var phoneNear = false
+    /// What the screens show: the phone's snapshot plus what the rider just confirmed (see `Outbox.applying`).
+    var display: WidgetSnapshot { outbox.applying(to: snapshot) }
 
     private override init() { super.init() }
 
