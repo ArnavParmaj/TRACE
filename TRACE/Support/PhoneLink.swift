@@ -7,12 +7,12 @@ import WatchConnectivity
 @MainActor
 final class PhoneLink: NSObject, WCSessionDelegate {
     static let shared = PhoneLink()
-    private static let seenKey = "watchSeenIDs"
 
     func start() {
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
+        drain()
     }
 
     /// Latest snapshot wins; the system keeps only the newest context.
@@ -23,23 +23,35 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         try? s.updateApplicationContext([WatchContext.snapshotKey: data])
     }
 
-    private func handle(_ info: [String: Any]) {
-        guard let msg = WatchMessage(userInfo: info) else { return }
-        var seen = UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? []
-        guard !seen.contains(msg.id.uuidString) else { return }
+    /// Written to disk before anything else, then saved; the file goes after the save (WatchInbox).
+    private func receive(_ info: [String: Any]) {
+        guard let msg = WatchMessage(userInfo: info) else { return }   // unknown kind or version: dropped
+        WatchInbox.store(info, id: msg.id)
+        drain()
+    }
+
+    /// Saves every waiting entry. Runs on arrival, at launch and on every foreground, so one that
+    /// failed once is tried again.
+    func drain() {
         let context = Store.shared.mainContext, user = LocalStubUser.load()
-        do {
-            switch msg {
-            case let .log(_, at):
-                try Capture(context: context, user: user).log(at: at)
-            case let .expense(_, category, amountMinor, at):
-                try Ledger(context: context, user: user)
-                    .add(category: ExpenseCategory(rawValue: category) ?? .other, amountMinor: amountMinor, at: at)
+        if WatchInbox.process({ try Self.save($0, context: context, user: user) }) > 0 {
+            WidgetFeed.refresh(context: context, recorder: nil)   // carries the acks to the watch
+        }
+    }
+
+    /// One entry into the store. The message id is the record id, so a repeat is found, not saved twice.
+    static func save(_ msg: WatchMessage, context: ModelContext, user: any CurrentUser) throws {
+        switch msg {
+        case let .log(id, at):
+            if try Repository<CaptureDraft>(context: context, user: user).find(id) == nil {
+                try Capture(context: context, user: user).log(id: id, at: at)
             }
-        } catch { return }   // not marked seen, so a redelivery tries again
-        seen.append(msg.id.uuidString)
-        UserDefaults.standard.set(Array(seen.suffix(200)), forKey: Self.seenKey)
-        WidgetFeed.refresh(context: context, recorder: nil)
+        case let .expense(id, category, amountMinor, at):
+            if try Repository<Expense>(context: context, user: user).find(id) == nil {
+                try Ledger(context: context, user: user)
+                    .add(id: id, category: ExpenseCategory(rawValue: category) ?? .other, amountMinor: amountMinor, at: at)
+            }
+        }
     }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
@@ -50,6 +62,6 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     nonisolated func sessionDidDeactivate(_ session: WCSession) { session.activate() }
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         nonisolated(unsafe) let info = userInfo
-        Task { @MainActor in self.handle(info) }
+        Task { @MainActor in self.receive(info) }
     }
 }

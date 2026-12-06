@@ -91,9 +91,10 @@ struct Ledger {
     // MARK: Writes
 
     @discardableResult
-    func add(category: ExpenseCategory, amountMinor: Int, at time: Date, litres: Double? = nil,
+    func add(id: UUID? = nil, category: ExpenseCategory, amountMinor: Int, at time: Date, litres: Double? = nil,
              isFullTank: Bool? = nil, odometerKm: Int? = nil, note: String? = nil) throws -> Expense {
         let e = Expense(amountMinor: amountMinor, category: category, occurredAt: time)
+        if let id { e.id = id }   // the watch's id, so a repeat is found, not saved twice
         e.fill(category: category, amountMinor: amountMinor, litres: litres, isFullTank: isFullTank,
                odometerKm: odometerKm, note: note)
         e.rideID = try ride(containing: time)?.id   // fusion for entries added after the ride closed

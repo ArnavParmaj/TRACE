@@ -16,6 +16,7 @@ struct TRACEApp: App {
         if let i = args.firstIndex(of: "-restoreFrom"), i + 1 < args.count { DebugSeed.restore(from: args[i + 1]) }   // simulator tests only
         let store = Store.shared
         PhoneLink.shared.start()
+        if let i = args.firstIndex(of: "-watchSample"), i + 1 < args.count { DebugSeed.watchSample(args[i + 1]) }   // debug only
         container = store
         if ProcessInfo.processInfo.arguments.contains("-seedLongRide") {
             DebugSeed.longRide(context: store.mainContext, user: LocalStubUser.load())   // simulator timing test only
@@ -34,6 +35,7 @@ struct TRACEApp: App {
         .modelContainer(container)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { recorder.saveNow() }   // a swipe-kill follows backgrounding
+            if phase == .active { PhoneLink.shared.drain() }   // retry any watch entry that failed to save
             if phase != .active { feedWidget() }   // whatever was edited in the app reaches the widget
         }
         .onChange(of: recorder.phase) { feedWidget() }

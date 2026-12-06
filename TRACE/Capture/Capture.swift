@@ -20,17 +20,26 @@ struct Capture {
         expenses = Repository(context: context, user: user)
     }
 
-    /// Never waits on anything: time, last known place, the open ride if any.
+    /// Never waits on anything: time, last known place, the ride that was open at `time`.
+    /// `id` lets a queued log from the watch be saved once however often it arrives.
     @discardableResult
-    func log(at time: Date = .now, lat: Double? = nil, lon: Double? = nil) throws -> CaptureDraft {
+    func log(id: UUID? = nil, at time: Date = .now, lat: Double? = nil, lon: Double? = nil) throws -> CaptureDraft {
         let draft = CaptureDraft(capturedAt: time)
+        if let id { draft.id = id }
         draft.lat = lat
         draft.lon = lon
-        draft.rideID = try rides.openRide()?.id
+        draft.rideID = try ride(at: time)?.id
         drafts.insert(draft)
         try drafts.save()
         NotificationCenter.default.post(name: .draftCaptured, object: nil)
         return draft
+    }
+
+    /// The ride `time` falls in: a closed ride's span (a log queued on the watch arrives after the ride)
+    /// or the ride still open and started by then.
+    private func ride(at time: Date) throws -> Ride? {
+        if let closed = try rides.finished().first(where: { r in r.endedAt.map { r.startedAt <= time && time <= $0 } ?? false }) { return closed }
+        return try rides.openRide().flatMap { $0.startedAt <= time ? $0 : nil }
     }
 
     /// Drafts waiting to be completed, newest first.
