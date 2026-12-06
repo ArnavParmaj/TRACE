@@ -5,6 +5,7 @@ struct TRACEWatchApp: App {
     init() {
         Fonts.register()
         WatchLink.shared.start()
+        if ProcessInfo.processInfo.arguments.contains("-sampleSnapshot") { WatchLink.shared.useSampleSnapshot() }   // debug only
     }
     var body: some Scene { WindowGroup { HomeView() } }
 }
@@ -13,7 +14,9 @@ enum Route: Hashable {
     case glance, outbox, amount, presets
     case category(rupees: Int)
     case logged(UUID)
-    case saved(UUID, line: String)
+    case saved(UUID, line: String, title: String = "SAVED")
+    case task(UUID)
+    case markDone(UUID)
 }
 
 /// What the rider sees about an entry's journey: sent, queued, saved.
@@ -23,19 +26,30 @@ func status(_ e: OutboxEntry?, phoneNear: Bool) -> String {
     case .sent: "SENT TO PHONE"
     case .saved: "SAVED ON PHONE"
     case .failed: "FAILED · RETRY IN OUTBOX"
+    case .refused: "PHONE REFUSED IT"
     case nil: ""
     }
 }
 
 struct HomeView: View {
     private let link = WatchLink.shared
-    @State private var path: [Route] = ProcessInfo.processInfo.arguments.contains("-openAmount") ? [.amount] : []   // debug only
+    @State private var path: [Route] = Self.debugPath()
+
+    /// Debug only: `-openAmount`, `-openTask <label>`, `-openMarkDone <label>` (with `-sampleSnapshot`).
+    private static func debugPath() -> [Route] {
+        let a = ProcessInfo.processInfo.arguments
+        if a.contains("-openAmount") { return [.amount] }
+        if let i = a.firstIndex(of: "-openTask"), i + 1 < a.count { return [.glance, .task(WatchLink.sampleID(a[i + 1]))] }
+        if let i = a.firstIndex(of: "-openMarkDone"), i + 1 < a.count { return [.glance, .task(WatchLink.sampleID(a[i + 1])), .markDone(WatchLink.sampleID(a[i + 1]))] }
+        if a.contains("-openGlance") { return [.glance] }
+        return []
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 6) {
-                    NavigationLink(value: Route.glance) { DueRing(snapshot: link.snapshot) }.buttonStyle(.plain)
+                    NavigationLink(value: Route.glance) { DueRing(snapshot: link.display) }.buttonStyle(.plain)
                     HStack(spacing: 6) {
                         Button { path = [.logged(link.log().id)] } label: { Pill(text: "LOG") }
                             .buttonStyle(PressStyle(haptic: false))
@@ -50,13 +64,15 @@ struct HomeView: View {
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {
-                case .glance: GlanceView(snapshot: link.snapshot)
+                case .glance: GlanceView(snapshot: link.display)
+                case .task(let id): TaskView(id: id, snapshot: link.display) { entry, title, line in path = [.saved(entry.id, line: line, title: title)] }
+                case .markDone(let id): MarkDoneView(id: id, snapshot: link.display) { entry, line in path = [.saved(entry.id, line: line, title: "DONE")] }
                 case .outbox: OutboxView()
                 case .amount: AmountView()
                 case .presets: PresetsView { AmountDraft.shared.rupees = $0; path.removeLast() }
                 case .category(let rupees): CategoryView(rupees: rupees) { entry, line in path = [.saved(entry.id, line: line)] }
                 case .logged(let id): ResultView(title: "LOGGED", line: nil, id: id, note: "FINISH IT IN THE APP LATER") { path = [] }
-                case .saved(let id, let line): ResultView(title: "SAVED", line: line, id: id, note: nil) { path = [] }
+                case .saved(let id, let line, let title): ResultView(title: title, line: line, id: id, note: nil) { path = [] }
                 }
             }
         }
@@ -94,8 +110,13 @@ struct DueRing: View {
             VStack(spacing: 1) {
                 Text(over ? "−\(l.big)" : l.big).font(.oswald(l.big.count > 4 ? 28 : 38, .bold)).monospacedDigit()
                     .foregroundStyle(over ? Color.alarmInk : Color.ink).lineLimit(1).minimumScaleFactor(0.5)
-                Text(over ? "OVERDUE" : l.unit.isEmpty ? l.kicker : "\(l.unit) TO").caption()
-                Text(l.title).font(.condensed(11, .bold)).tracking(1).foregroundStyle(Color.inkDim).lineLimit(1).minimumScaleFactor(0.6)
+                if line != nil {
+                    Text(over ? "OVERDUE" : l.unit.isEmpty ? l.kicker : "\(l.unit) TO").caption()
+                    Text(l.title).font(.condensed(11, .bold)).tracking(1).foregroundStyle(Color.inkDim).lineLimit(1).minimumScaleFactor(0.6)
+                } else {   // riding, logs to finish, recap, parked: the unit, then what it is
+                    if !l.unit.isEmpty { Text(l.unit).caption() }
+                    Text(l.kicker).font(.condensed(11, .bold)).tracking(1).foregroundStyle(Color.inkDim).lineLimit(1).minimumScaleFactor(0.6)
+                }
             }.padding(.horizontal, 14)
             }
         }
@@ -106,12 +127,31 @@ struct DueRing: View {
 
 struct GlanceView: View {
     let snapshot: WidgetSnapshot
+
+    struct Row { let task: WidgetSnapshot.Task; let status: DueStatus }
+    private func sortedTasks(_ now: Date) -> [Row] {
+        let rows = snapshot.tasks.map { Row(task: $0, status: snapshot.status(of: $0, at: now)) }
+        return rows.sorted { a, b in
+            if a.status.urgency != b.status.urgency { return a.status.urgency < b.status.urgency }
+            return a.task.label < b.task.label
+        }
+    }
     var body: some View {
-        let lines = snapshot.dueLines(at: .now)
+        let now = Date.now
+        // Every task, even one with no history or one snoozed: the rider must be able to open it.
+        let tasks = sortedTasks(now)
+        let docs = snapshot.dueLines(at: now).filter { $0.taskID == nil }
         ScrollView {
             VStack(spacing: 6) {
-                if lines.isEmpty { Text(snapshot.hasBike ? "ALL CLEAR" : "OPEN TRACE ON PHONE").caption().padding(.top, 20) }
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                if tasks.isEmpty && docs.isEmpty { Text(snapshot.hasBike ? "NO TASKS" : "OPEN TRACE ON PHONE").caption().padding(.top, 20) }
+                ForEach(Array(tasks.enumerated()), id: \.offset) { _, row in
+                    let t = row.task, st = row.status
+                    NavigationLink(value: Route.task(t.id!)) {
+                        RowCell(title: t.label.uppercased(), detail: t.isSnoozed(at: now) ? "SNOOZED" : st.text,
+                                valueColor: .ink, alarm: st.urgency == .overdue && !t.isSnoozed(at: now))
+                    }.buttonStyle(PressStyle())
+                }
+                ForEach(Array(docs.enumerated()), id: \.offset) { _, l in
                     let tint: Color = l.urgency == .overdue ? .alarmInk : l.urgency == .soon ? .accent : .inkDim
                     RowCell(title: l.label, detail: l.urgency == .overdue ? "OVERDUE" : l.urgency == .soon ? "DUE SOON" : "OK",
                             value: l.amount == 0 ? "TODAY" : "\(l.amount) \(l.unit)", valueColor: tint, alarm: l.urgency == .overdue)
@@ -119,6 +159,69 @@ struct GlanceView: View {
             }.padding(.horizontal, 4)
         }
         .navigationTitle("DUE").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+extension DueLine {
+    /// The task behind a row; nil for a document.
+    var taskID: UUID? { target.flatMap { $0.hasPrefix("task/") ? UUID(uuidString: String($0.dropFirst(5))) : nil } }
+}
+
+/// One service task: how it stands, then MARK DONE, and SNOOZE only when the phone would allow it.
+struct TaskView: View {
+    let id: UUID
+    let snapshot: WidgetSnapshot
+    let sent: (OutboxEntry, String, String) -> Void
+    var body: some View {
+        let now = Date.now
+        let task = snapshot.tasks.first { $0.id == id }
+        let st = task.map { snapshot.status(of: $0, at: now) }
+        let canSnooze = (st.map { $0.urgency <= .soon } ?? false) && !(task?.isSnoozed(at: now) ?? false)
+        ScrollView {
+            VStack(spacing: 6) {
+                if let task, let st {
+                    Text(task.label.uppercased()).font(.oswald(20, .bold)).tracking(1).foregroundStyle(Color.ink).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+                    Text(task.isSnoozed(at: now) ? "SNOOZED" : st.text).caption().foregroundStyle(st.urgency == .overdue ? Color.alarmInk : Color.inkMuted)
+                    NavigationLink(value: Route.markDone(id)) { Pill(text: "MARK DONE", size: 18) }.buttonStyle(PressStyle())
+                    if canSnooze {
+                        Button { sent(WatchLink.shared.snooze(task: id, label: task.label), "SNOOZED", "\(task.label.uppercased()) · \(WatchSnooze.days) DAYS") } label: { Pill(text: "SNOOZE \(WatchSnooze.days) DAYS", kind: .secondary, size: 15) }
+                            .buttonStyle(PressStyle(haptic: false))
+                    }
+                } else {
+                    Text("NOT ON PHONE ANY MORE").caption().padding(.top, 20)
+                }
+            }.padding(.horizontal, 4)
+        }
+        .navigationTitle("TASK").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Turn the crown until the ring is full to confirm. A tap would be too easy to do by accident on a wrist.
+struct MarkDoneView: View {
+    let id: UUID
+    let snapshot: WidgetSnapshot
+    let sent: (OutboxEntry, String) -> Void
+    @State private var crown = 0.0
+    @State private var fired = false
+    var body: some View {
+        let task = snapshot.tasks.first { $0.id == id }
+        ZStack {
+            GaugeRing(value: crown / 10, color: .accent, width: 6)
+            VStack(spacing: 2) {
+                Text(crown >= 10 ? "DONE?" : "TURN CROWN").font(.oswald(crown >= 10 ? 30 : 20, .bold)).tracking(1).foregroundStyle(Color.ink)
+                Text(task?.label.uppercased() ?? "").caption().lineLimit(1)
+                Text("AT \(snapshot.odometerKm.formatted()) KM").caption()
+            }.padding(.horizontal, 14)
+        }
+        .frame(width: 150, height: 150)
+        .focusable()
+        .digitalCrownRotation($crown, from: 0, through: 10, by: 1, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
+        .onChange(of: crown) { _, v in
+            guard v >= 10, !fired, let task else { return }
+            fired = true
+            sent(WatchLink.shared.markDone(task: id, label: task.label), "\(task.label.uppercased()) · \(snapshot.odometerKm.formatted()) KM")
+        }
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -230,7 +333,7 @@ struct OutboxView: View {
             VStack(spacing: 6) {
                 ForEach(link.outbox.entries.filter { $0.state != .saved }) { e in
                     VStack(spacing: 6) {
-                        RowCell(title: e.kind == .log ? "LOG" : "₹\(((e.amountMinor ?? 0) / 100).formatted()) \((e.category ?? "").uppercased())",
+                        RowCell(title: outboxTitle(e),
                                 detail: e.state.rawValue.uppercased(), alarm: e.state == .failed)
                         if e.state == .failed {
                             Button { link.retry(e.id) } label: { Pill(text: "RETRY", size: 16) }.buttonStyle(PressStyle())
@@ -241,5 +344,14 @@ struct OutboxView: View {
             }.padding(.horizontal, 4)
         }
         .navigationTitle("OUTBOX").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private func outboxTitle(_ e: OutboxEntry) -> String {
+    switch e.kind {
+    case .log: "LOG"
+    case .expense: "₹\(((e.amountMinor ?? 0) / 100).formatted()) \((e.category ?? "").uppercased())"
+    case .taskDone: "DONE · \(e.label ?? "TASK")"
+    case .snooze: "SNOOZE · \(e.label ?? "TASK")"
     }
 }

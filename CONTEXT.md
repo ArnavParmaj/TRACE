@@ -84,7 +84,7 @@ devices (the watch) are allowed.
 
 ## Where things stand
 
-**Latest (2026-12-06), watch wave 2 started.** S2.1 (phone handlers for task done, snooze and odometer, refusals reported through `WidgetSnapshot.rejected`, decision 110) is built with tests and no watch screen; `-watchSample taskDone` or `snooze` drives it. S2.2 (tasks) and S2.3 (odometer, documents) follow.
+**Latest (2026-12-06), watch wave 2 started.** S2.1 (phone handlers for task done, snooze and odometer, refusals reported through `WidgetSnapshot.rejected`, decision 110) is built with tests and no watch screen; `-watchSample taskDone` or `snooze` drives it. S2.1 is merged (PR 15). S2.2 (watch tasks: due ring, DUE list, task screen, crown-confirm MARK DONE, SNOOZE 7 DAYS only when due soon or overdue; a refusal shows PHONE REFUSED IT) is built on `feat/watch-s2-2-tasks`; S2.3 (odometer, documents) follows.
 
 **Latest (2026-12-06), Apple Watch build started.** Staged per `docs/product/WATCH-ROADMAP.md`. S1.0 (targets, signing, phone link, snapshot to the watch) is merged; S1.1 (durable inbox with ack, log matched to its ride by tap time) is merged. S1.2 (watch home with LOG, outbox and haptics) is merged. S1.3 (complications) was built, then parked as future scope (decision 108). S1.4 (add expenses with presets and the crown) is merged. S1.5 (the Dial restyle from mockup B: gauge ring, dotted amount dial with tap-to-cycle step, rounded pills, Oswald) is in review; the docs reconcile for wave 1 follows it. The free account signs and installs the watch app and its widget extension (4 App IDs).
 

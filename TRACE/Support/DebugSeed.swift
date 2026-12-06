@@ -13,6 +13,18 @@ enum DebugSeed {
     static func watchSample(_ kind: String) {
         let context = Store.shared.mainContext, user = LocalStubUser.load()
         let garage = Garage(context: context, user: user)
+        if kind == "dueTask" {   // `-watchSample dueTask`: one overdue task to test the watch with; delete it in the Bike tab
+            guard let bike = try? garage.bike() else { return }
+            // Made overdue again on every call, so the same task can be marked done again.
+            let t = (try? garage.tasks(bike))?.first { $0.label == "TEST OVERDUE" } ?? ServiceTask(vehicleID: bike.id, kind: .custom, label: "TEST OVERDUE")
+            t.intervalKm = 500
+            t.lastDoneOdoKm = bike.odometerKm - 600
+            t.lastDoneAt = .now
+            t.snoozedUntil = nil
+            try? garage.save(t, for: bike)
+            WidgetFeed.refresh(context: context, recorder: nil)
+            return
+        }
         let task = (try? garage.bike()).flatMap { try? garage.tasks($0).first }
         let m: WatchMessage
         switch kind {
