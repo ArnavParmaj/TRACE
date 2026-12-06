@@ -16,6 +16,8 @@ items under "Docs to change on approval" are what must change if this plan is ac
 | 6 | Amount entry | Presets plus the Digital Crown, then a category. |
 | 7 | Hardware | Apple Watch Series 8 (no Action Button; every control is on screen or on the crown). |
 | 8 | Where this plan lives | This file, on a `docs/` branch, as a PR for review. |
+| 9 | GPS | The watch never records or uses its own GPS (battery). It can optionally mirror the phone's live ride data. |
+| 10 | Mirroring control | A setting in the app's Settings screen lets the rider turn watch mirroring on or off. The rider decides, not the app. |
 
 ## Architecture
 
@@ -31,6 +33,14 @@ items under "Docs to change on approval" are what must change if this plan is ac
 - **Code sharing.** The watch targets compile `TRACE/Shared`, `Due.swift` and `Tokens.swift`
   the same way `TRACEWidgets` does today. Business rules (due state, fusion, km/L) stay
   on the phone and reach the watch as computed values, never recomputed there.
+- **No watch GPS, ever.** The watch app does not start `CLLocationManager` or a workout
+  session for location. Ride position, speed and distance come only from the phone.
+- **Mirroring is opt-in.** Settings gets a "Mirror ride on watch" switch (stored in
+  `Preferences`, shared to the watch as part of the snapshot). Off: the watch shows no live
+  ride data and the phone sends none, so no ride traffic or refresh cost. On: the phone
+  pushes the live ride (km, time, speed, paused state) over `sendMessage`. Off is the
+  proposed default because the owner asked for it "if the user wants"; confirm before
+  building.
 - **Data on the watch** is a read cache of derived snapshots, rebuilt from the phone. Rides
   arrive as a thinned polyline and a down-sampled elevation series, not raw samples (a
   200 km ride holds about 10,000).
@@ -67,8 +77,9 @@ Each wave is installable and testable on its own.
    document expiry list.
 3. **Rides and money view.** Ride list, stats, thinned route and elevation view; expense
    list with view and edit.
-4. **Ride remote.** Live ride km and time, pause, stop, mark a stop, over `sendMessage`.
-   Recording stays on the phone. Needs a plan for the phone being out of reach.
+4. **Ride mirror and remote.** When mirroring is on: live ride km, time and speed, plus
+   pause, stop and mark a stop, over `sendMessage`. Recording and GPS stay on the phone.
+   Needs a plan for the phone being out of reach. The Settings switch ships with this wave.
 
 ## Wave 1 install spike
 
@@ -87,7 +98,8 @@ install.
   cover LOG and expense entry; live ride data can go stale.
 - Full parity means a cached copy of rides, expenses and tasks on the watch, which is much
   more sync work than a glance app. Waves 3 and 4 carry most of it.
-- Watch battery cost of frequent updates; complication refresh budget.
+- Watch battery cost of frequent updates and complication refresh budget. Mirroring is the
+  largest recurring cost, which is why it is opt-in and the watch never runs GPS.
 - Skipping the dogfood removes the check that the phone app is stable before a second
   surface is added. Bug fixes to v1 compete with watch work.
 
