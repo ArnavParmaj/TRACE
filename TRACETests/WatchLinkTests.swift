@@ -243,4 +243,22 @@ private struct Boom: Error {}
         #expect(e.message.id == e.id)
         #expect(WatchMessage(userInfo: e.message.userInfo)?.id == e.id)
     }
+
+    @Test func aRefusedEntryIsRefusedNotSavedAndNeverGoesBack() {
+        var o = Outbox(entries: [entry()])
+        let id = o.entries[0].id
+        o.reconcile(acked: [id], rejected: [id])   // the phone acks a refusal too
+        #expect(o.entries[0].state == .refused)
+        o.set(id, .sent)
+        o.reconcile(acked: [], now: t.addingTimeInterval(48 * 3600))
+        #expect(o.entries[0].state == .refused)
+    }
+
+    @Test func bikeEntriesBuildTheirMessages() {
+        let task = UUID()
+        var d = OutboxEntry(id: UUID(), kind: .taskDone, at: t); d.taskID = task
+        var s = OutboxEntry(id: UUID(), kind: .snooze, at: t); s.taskID = task
+        #expect(d.message == .taskDone(id: d.id, taskID: task, odometerKm: nil, at: t))
+        #expect(s.message == .snooze(id: s.id, taskID: task, days: WatchSnooze.days, at: t))
+    }
 }

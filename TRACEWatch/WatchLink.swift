@@ -17,8 +17,19 @@ final class WatchLink: NSObject, WCSessionDelegate {
     func start() {
         WCSession.default.delegate = self
         WCSession.default.activate()
-        outbox.reconcile(acked: Set(snapshot.acked ?? []))
+        outbox.reconcile(acked: Set(snapshot.acked ?? []), rejected: Set(snapshot.rejected ?? []))
         outbox.save()
+    }
+
+    /// Debug only (`-sampleSnapshot`): three tasks, so the screens can be checked in the simulator without a phone.
+    static func sampleID(_ label: String) -> UUID { UUID(uuid: (UInt8(label.utf8.count), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)) }
+
+    func useSampleSnapshot() {
+        let now = Date.now
+        func task(_ label: String, last: Int) -> WidgetSnapshot.Task {
+            .init(id: Self.sampleID(label), label: label, lastDoneOdoKm: last, lastDoneAt: now, intervalKm: 500)
+        }
+        snapshot = WidgetSnapshot(hasBike: true, odometerKm: 12_460, tasks: [task("Chain lube", last: 11_900), task("Oil change", last: 12_100), task("Tyre pressure", last: 12_450)])
     }
 
     // MARK: Entering
@@ -30,6 +41,16 @@ final class WatchLink: NSObject, WCSessionDelegate {
     @discardableResult
     func addExpense(amountMinor: Int, category: String) -> OutboxEntry {
         queue(OutboxEntry(id: UUID(), kind: .expense, at: .now, category: category, amountMinor: amountMinor))
+    }
+
+    @discardableResult
+    func markDone(task: UUID, label: String) -> OutboxEntry {
+        queue(OutboxEntry(id: UUID(), kind: .taskDone, at: .now, taskID: task, label: label))
+    }
+
+    @discardableResult
+    func snooze(task: UUID, label: String) -> OutboxEntry {
+        queue(OutboxEntry(id: UUID(), kind: .snooze, at: .now, taskID: task, label: label))
     }
 
     func retry(_ id: UUID) {
@@ -61,7 +82,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         snapshot = s
         s.save()   // the complication reads it from the App Group
         WidgetCenter.shared.reloadAllTimelines()
-        outbox.reconcile(acked: Set(s.acked ?? []))
+        outbox.reconcile(acked: Set(s.acked ?? []), rejected: Set(s.rejected ?? []))
         outbox.save()
     }
 
