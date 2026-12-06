@@ -106,10 +106,10 @@ Live (`sendMessage`), reply is `{ok, state?, error?}`:
   phone contact. If the snapshot is older than 48 h, the rectangular shape adds a small AS OF
   line. Overdue is never hidden by staleness.
 - **Quick LOG.** A complication cannot hold a button, so tapping it can only open the watch app
-  at the LOG screen (2 taps from the face). A watchOS 11 Smart Stack widget can hold a
-  `Button(intent:)` that runs LOG in one tap. **Q5 (AP): both.** Complication opens LOG; a Smart Stack
-  widget adds the 1-tap button. The button is unverified: the Mac spike must confirm an intent can write the
-  outbox without opening the app, else only the complication ships.
+  at the LOG screen (2 taps from the face). **Q5 (AP): complication only, for now.** A Smart Stack
+  `Button(intent:)` was tested on the Series 8 (2026-12-06): it runs in the widget extension, where
+  WatchConnectivity never activates, so the LOG is not sent and nothing confirms it. If the complication
+  proves too slow, the fallback is a widget button that saves the LOG on the watch and opens the app to send it.
 
 ### Haptics (from the approved flow, `WKInterfaceDevice.play`)
 
@@ -320,7 +320,7 @@ samples; two gaps in one ride; empty batch; ride deleted before the batch arrive
 | Q2 | Presets | ₹100, 200, 500, 1000 |
 | Q3 | Confirm-delete haptic | `.retry` |
 | Q4 | Saved-while-away haptic | `.retry` |
-| Q5 | Quick LOG | Both: complication opens LOG, plus Smart Stack button (spike must verify) |
+| Q5 | Quick LOG | Complication opens LOG. A Smart Stack button cannot send to the phone (tested); fallback is a widget that saves the LOG and opens the app |
 | Q6 | Mirror off | RIDING badge only |
 | Q7 | Start ride from watch | No |
 | Q8 | Wave 5 detection | Decide after the spike measures battery |
