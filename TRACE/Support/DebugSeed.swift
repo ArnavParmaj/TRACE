@@ -11,8 +11,16 @@ enum DebugSeed {
     /// `-watchSample log`: drops one watch LOG into the inbox as if the watch had sent it, so the
     /// phone side can be checked with no watch screen (S1.1). Debug only.
     static func watchSample(_ kind: String) {
-        guard kind == "log" else { return }
-        let m = WatchMessage.log(id: UUID(), at: .now)
+        let context = Store.shared.mainContext, user = LocalStubUser.load()
+        let garage = Garage(context: context, user: user)
+        let task = (try? garage.bike()).flatMap { try? garage.tasks($0).first }
+        let m: WatchMessage
+        switch kind {
+        case "log": m = .log(id: UUID(), at: .now)
+        case "taskDone": guard let task else { return }; m = .taskDone(id: UUID(), taskID: task.id, odometerKm: nil, at: .now)
+        case "snooze": guard let task else { return }; m = .snooze(id: UUID(), taskID: task.id, days: WatchSnooze.days, at: .now)
+        default: return
+        }
         WatchInbox.store(m.userInfo, id: m.id)
         PhoneLink.shared.drain()
     }

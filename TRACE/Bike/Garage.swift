@@ -145,8 +145,9 @@ struct Garage {
     /// newer, and keeps any cost in a local-only expense (decision 60).
     @discardableResult
     func markDone(_ task: ServiceTask, bike: Vehicle, odometerKm: Int, costMinor: Int? = nil,
-                  notes: String? = nil, at time: Date = .now) throws -> ServiceEvent {
+                  notes: String? = nil, at time: Date = .now, id: UUID? = nil) throws -> ServiceEvent {
         let event = ServiceEvent(vehicleID: bike.id, odometerKm: odometerKm, performedAt: time)
+        if let id { event.id = id }   // a watch entry: its id makes a repeat findable
         event.taskID = task.id
         event.notes = notes
         events.insert(event)

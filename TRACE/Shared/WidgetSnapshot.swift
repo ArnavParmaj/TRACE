@@ -54,6 +54,9 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var loggedAt: Date?
     /// Watch entries the phone has saved, newest last. The watch shows SAVED only for these.
     var acked: [UUID]?
+    /// Watch entries the phone read and refused (odometer below the current one, snooze not allowed).
+    /// They are also in `acked`, so the watch checks here first.
+    var rejected: [UUID]?
 }
 
 /// One service task or document, as the widget words it: "CHAIN LUBE · 120 KM LEFT".

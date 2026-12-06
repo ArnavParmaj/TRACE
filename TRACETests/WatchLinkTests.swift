@@ -119,6 +119,82 @@ private struct Boom: Error {}
         #expect(try capture.log(at: Date(timeIntervalSince1970: 200)).rideID == r.id)
         #expect(try capture.log(at: Date(timeIntervalSince1970: 50)).rideID == nil)    // before it started
     }
+
+    // MARK: wave 2: bike handlers
+
+    /// A bike at 12,460 km with a 500 km chain task done at `lastDone`: 12,000 leaves 40 km, which is due soon.
+    private func bike(lastDone: Int) throws -> (Garage, Vehicle, ServiceTask) {
+        let g = Garage(context: container.mainContext, user: user)
+        let b = try g.addBike(name: "B", registration: nil, odometerKm: 12_460)
+        let task = ServiceTask(vehicleID: b.id, kind: .chainLube, label: "Chain lube")
+        task.intervalKm = 500
+        task.lastDoneOdoKm = lastDone
+        task.lastDoneAt = Date(timeIntervalSince1970: 0)
+        try g.save(task, for: b)
+        return (g, b, task)
+    }
+
+    @Test func bikeKindsRoundTrip() {
+        let msgs: [WatchMessage] = [.taskDone(id: UUID(), taskID: UUID(), odometerKm: 12_500, at: t),
+                                    .taskDone(id: UUID(), taskID: UUID(), odometerKm: nil, at: t),
+                                    .snooze(id: UUID(), taskID: UUID(), days: 7, at: t),
+                                    .odometer(id: UUID(), km: 12_345, at: t)]
+        for m in msgs { #expect(WatchMessage(userInfo: m.userInfo) == m) }
+    }
+
+    @Test func markDoneTwiceGivesOneEvent() throws {
+        let (g, b, task) = try bike(lastDone: 12_000)
+        let m = WatchMessage.taskDone(id: UUID(), taskID: task.id, odometerKm: nil, at: t)
+        deliver(m); #expect(drain() == 1)
+        // A redelivery that slipped past the ack list (cleared defaults) still finds the event by id.
+        WatchInbox.defaults = UserDefaults(suiteName: "watch-tests-\(UUID())")!
+        deliver(m); _ = drain()
+        #expect(try g.history(task).count == 1)
+        #expect(task.lastDoneOdoKm == b.odometerKm && task.lastDoneAt == t)
+    }
+
+    @Test func markDoneBelowTheOdometerIsRefused() throws {
+        let (g, _, task) = try bike(lastDone: 12_000)
+        let m = WatchMessage.taskDone(id: UUID(), taskID: task.id, odometerKm: 100, at: t)
+        deliver(m); #expect(drain() == 1)
+        #expect(try g.history(task).isEmpty)
+        #expect(WatchInbox.rejected == [m.id])
+    }
+
+    @Test func snoozeOnlyWhenDueSoonOrOverdue() throws {
+        let (g, b, soon) = try bike(lastDone: 12_000)   // 40 km left of 500: soon
+        let ok = ServiceTask(vehicleID: b.id, kind: .oilChange, label: "Oil")
+        ok.intervalKm = 5_000; ok.lastDoneOdoKm = 12_460; ok.lastDoneAt = .now
+        try g.save(ok, for: b)
+        let a = WatchMessage.snooze(id: UUID(), taskID: soon.id, days: 7, at: t)
+        let c = WatchMessage.snooze(id: UUID(), taskID: ok.id, days: 7, at: t)
+        deliver(a); deliver(c); #expect(drain() == 2)
+        #expect(soon.isSnoozed() && !ok.isSnoozed())
+        #expect(WatchInbox.rejected == [c.id])
+    }
+
+    @Test func snoozeStoresADateNotADueDate() throws {
+        let (_, _, task) = try bike(lastDone: 12_000)
+        deliver(.snooze(id: UUID(), taskID: task.id, days: 7, at: t)); _ = drain()
+        let until = try #require(task.snoozedUntil)
+        #expect(Calendar.current.isDate(until, inSameDayAs: Calendar.current.date(byAdding: .day, value: 7, to: .now)!))
+        #expect(task.lastDoneOdoKm == 12_000)   // due state untouched
+    }
+
+    @Test func aLowerOdometerIsRefusedAndAHigherOneSaved() throws {
+        let (_, b, _) = try bike(lastDone: 12_000)
+        let low = WatchMessage.odometer(id: UUID(), km: 12_000, at: t)
+        deliver(low); _ = drain()
+        #expect(b.odometerKm == 12_460 && WatchInbox.rejected == [low.id])
+        deliver(.odometer(id: UUID(), km: 12_463, at: t)); _ = drain()
+        #expect(b.odometerKm == 12_463)
+    }
+
+    @Test func aGoneTaskIsDroppedNotRetried() throws {
+        _ = try bike(lastDone: 12_000)
+        deliver(.taskDone(id: UUID(), taskID: UUID(), odometerKm: nil, at: t))
+        #expect(drain() == 1 && WatchInbox.pending().isEmpty && WatchInbox.rejected.isEmpty)
+    }
 }
 
 /// The watch's outbox lives in Shared so the phone's tests cover its rules.

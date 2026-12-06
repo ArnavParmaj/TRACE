@@ -46,6 +46,7 @@ enum WidgetFeed {
 
         new.loggedAt = logged ? now : old.loggedAt
         new.acked = WatchInbox.acked.suffix(50).map { $0 }
+        new.rejected = WatchInbox.rejected
 
         guard new != old else { return }
         new.save()

@@ -51,6 +51,28 @@ final class PhoneLink: NSObject, WCSessionDelegate {
                 try Ledger(context: context, user: user)
                     .add(id: id, category: ExpenseCategory(rawValue: category) ?? .other, amountMinor: amountMinor, at: at)
             }
+        case let .taskDone(id, taskID, km, at):
+            guard try Repository<ServiceEvent>(context: context, user: user).find(id) == nil else { return }
+            let garage = Garage(context: context, user: user)
+            guard let bike = try garage.bike(), let task = try garage.tasks(bike).first(where: { $0.id == taskID }) else {
+                return   // task or bike is gone: nothing to do, and no point retrying
+            }
+            let reading = km ?? bike.odometerKm
+            guard reading >= bike.odometerKm else { WatchInbox.reject(id); return }
+            try garage.markDone(task, bike: bike, odometerKm: reading, at: at, id: id)
+            Reminders.refresh(garage)
+        case let .snooze(id, taskID, days, _):
+            let garage = Garage(context: context, user: user)
+            guard let bike = try garage.bike(), let task = try garage.tasks(bike).first(where: { $0.id == taskID }) else { return }
+            // Same gate as the watch: only a task that is due soon or overdue can be snoozed.
+            guard garage.due(task, bike).urgency <= .soon, days == WatchSnooze.days else { WatchInbox.reject(id); return }
+            garage.snooze(task, days: days)
+            try context.save()
+            Reminders.refresh(garage)
+        case let .odometer(id, km, at):
+            let garage = Garage(context: context, user: user)
+            guard let bike = try garage.bike() else { return }
+            do { try garage.setOdometer(bike, km: km, at: at) } catch Garage.Failure.odometerWentDown { WatchInbox.reject(id) }
         }
     }
 
