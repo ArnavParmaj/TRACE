@@ -67,11 +67,11 @@ struct HomeView: View {
 }
 
 struct Tile: View {
-    let text: String, fill: Color, ink: Color
-    init(_ text: String, fill: Color, ink: Color) { self.text = text; self.fill = fill; self.ink = ink }
+    let text: String, fill: Color, ink: Color, height: CGFloat
+    init(_ text: String, fill: Color, ink: Color, height: CGFloat = 44) { self.text = text; self.fill = fill; self.ink = ink; self.height = height }
     var body: some View {
         Text(text).font(.headline).foregroundStyle(ink)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: height)
             .background(fill, in: .rect(cornerRadius: 26))
     }
 }
@@ -113,24 +113,26 @@ struct AmountView: View {
     private var rupees: Int { WatchAmount.rupees(steps: Int(steps)) }
 
     var body: some View {
-        VStack(spacing: 6) {
-            Text("₹\(rupees.formatted())").font(.title2.monospacedDigit()).foregroundStyle(Color.ink)
+        ScrollView {
+          VStack(spacing: 6) {
+            Text("₹\(rupees.formatted())").font(.title3.monospacedDigit()).foregroundStyle(Color.ink)
                 .focusable().digitalCrownRotation($steps, from: 0, through: Double(WatchAmount.maxSteps), by: 1,
                                                   sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
             LazyVGrid(columns: [GridItem(), GridItem()], spacing: 6) {
                 ForEach(WatchAmount.presets, id: \.self) { p in
-                    Button { steps = Double(WatchAmount.steps(forRupees: p)) } label: { Tile("₹\(p)", fill: .surfaceRule, ink: .ink) }
+                    Button { steps = Double(WatchAmount.steps(forRupees: p)) } label: { Tile("₹\(p)", fill: .surfaceRule, ink: .ink, height: 38) }
                         .buttonStyle(PressStyle())
                 }
             }
-            NavigationLink(value: Route.category(amountMinor: WatchAmount.paise(rupees: rupees))) { Tile("NEXT", fill: .accent, ink: .ground) }
+            NavigationLink(value: Route.category(amountMinor: WatchAmount.paise(rupees: rupees))) { Tile("NEXT", fill: .accent, ink: .ground, height: 38) }
                 .buttonStyle(PressStyle()).disabled(rupees < 1)
+          }
         }
         .onChange(of: steps) { old, new in
             if new >= Double(WatchAmount.maxSteps), old < new { Haptic.limitUp() }
             if new <= 0, old > new { Haptic.limitDown() }
         }
-        .navigationTitle("AMOUNT")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -149,6 +151,7 @@ struct CategoryView: View {
                 }
             }
         }
+        .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("₹\((amountMinor / 100).formatted())")
     }
 }
