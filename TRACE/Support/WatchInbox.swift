@@ -5,6 +5,7 @@ import Foundation
 /// file goes only after a successful save (WATCH-DESIGN §1). `acked` is what the watch reads back.
 enum WatchInbox {
     private static let ackKey = "watchAckedIDs"
+    private static let rejectKey = "watchRejectedIDs"
     /// Tests point these at a scratch folder and suite; the app uses the defaults.
     nonisolated(unsafe) static var directory = URL.applicationSupportDirectory.appending(path: "WatchInbox", directoryHint: .isDirectory)
     nonisolated(unsafe) static var defaults = UserDefaults.standard
@@ -40,6 +41,17 @@ enum WatchInbox {
     /// The last 200 saved ids, oldest first. Also the de-dupe key for a redelivery.
     static var acked: [UUID] {
         (defaults.stringArray(forKey: ackKey) ?? []).compactMap(UUID.init)
+    }
+
+    /// Entries the phone refused. Kept so the next snapshot can tell the watch.
+    static var rejected: [UUID] {
+        (defaults.stringArray(forKey: rejectKey) ?? []).compactMap(UUID.init)
+    }
+
+    static func reject(_ id: UUID) {
+        var ids = defaults.stringArray(forKey: rejectKey) ?? []
+        ids.append(id.uuidString)
+        defaults.set(Array(ids.suffix(50)), forKey: rejectKey)
     }
 
     static func ack(_ id: UUID) {

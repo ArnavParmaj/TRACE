@@ -5,6 +5,11 @@ import Foundation
 enum WatchMessage: Equatable, Sendable {
     case log(id: UUID, at: Date)
     case expense(id: UUID, category: String, amountMinor: Int, at: Date)
+    /// Mark a service task done. `odometerKm` nil means "at the current reading".
+    case taskDone(id: UUID, taskID: UUID, odometerKm: Int?, at: Date)
+    /// Hide a task for `days` from the phone's today. The phone works out the date (decision 97).
+    case snooze(id: UUID, taskID: UUID, days: Int, at: Date)
+    case odometer(id: UUID, km: Int, at: Date)
 
     var userInfo: [String: Any] {
         switch self {
@@ -12,6 +17,14 @@ enum WatchMessage: Equatable, Sendable {
             ["v": 1, "kind": "log", "id": id.uuidString, "at": at.timeIntervalSince1970]
         case let .expense(id, category, amountMinor, at):
             ["v": 1, "kind": "expense", "id": id.uuidString, "category": category, "amount": amountMinor, "at": at.timeIntervalSince1970]
+        case let .taskDone(id, taskID, km, at):
+            { var i: [String: Any] = ["v": 1, "kind": "taskDone", "id": id.uuidString, "task": taskID.uuidString, "at": at.timeIntervalSince1970]
+              i["km"] = km
+              return i }()
+        case let .snooze(id, taskID, days, at):
+            ["v": 1, "kind": "snooze", "id": id.uuidString, "task": taskID.uuidString, "days": days, "at": at.timeIntervalSince1970]
+        case let .odometer(id, km, at):
+            ["v": 1, "kind": "odometer", "id": id.uuidString, "km": km, "at": at.timeIntervalSince1970]
         }
     }
 
@@ -24,12 +37,23 @@ enum WatchMessage: Equatable, Sendable {
         case "expense":
             guard let c = i["category"] as? String, let a = i["amount"] as? Int else { return nil }
             self = .expense(id: id, category: c, amountMinor: a, at: at)
+        case "taskDone":
+            guard let ts = i["task"] as? String, let task = UUID(uuidString: ts) else { return nil }
+            self = .taskDone(id: id, taskID: task, odometerKm: i["km"] as? Int, at: at)
+        case "snooze":
+            guard let ts = i["task"] as? String, let task = UUID(uuidString: ts), let d = i["days"] as? Int else { return nil }
+            self = .snooze(id: id, taskID: task, days: d, at: at)
+        case "odometer":
+            guard let km = i["km"] as? Int else { return nil }
+            self = .odometer(id: id, km: km, at: at)
         default: return nil
         }
     }
 
     var id: UUID {
-        switch self { case let .log(id, _), let .expense(id, _, _, _): id }
+        switch self {
+        case let .log(id, _), let .expense(id, _, _, _), let .taskDone(id, _, _, _), let .snooze(id, _, _, _), let .odometer(id, _, _): id
+        }
     }
 }
 
@@ -37,6 +61,9 @@ enum WatchMessage: Equatable, Sendable {
 enum WatchContext {
     static let snapshotKey = "snapshot"
 }
+
+/// Snooze lengths the watch may ask for. The phone's own button is 7 days.
+enum WatchSnooze { static let days = 7 }
 
 /// Amount entry on the watch: presets, the crown's range and the categories. Money is `Int` paise (invariant 2).
 enum WatchAmount {
