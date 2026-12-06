@@ -1,50 +1,98 @@
 import Foundation
 import Observation
 import WatchConnectivity
+import WatchKit
 import WidgetKit
 
-/// The watch's end of the link: sends entries to the phone, keeps the latest snapshot.
+/// The watch's end of the link: an outbox of entries for the phone, and the latest snapshot.
 @MainActor @Observable
 final class WatchLink: NSObject, WCSessionDelegate {
     static let shared = WatchLink()
     private(set) var snapshot = WidgetSnapshot.load()
-    /// Entries queued here that the phone has not confirmed yet. A count, no retry logic: the system queues them.
-    private(set) var pending: Int { didSet { UserDefaults.standard.set(pending, forKey: "pending") } }
+    private(set) var outbox = Outbox.load()
+    private(set) var phoneNear = false
 
-    private override init() {
-        pending = UserDefaults.standard.integer(forKey: "pending")
-        super.init()
-    }
+    private override init() { super.init() }
 
     func start() {
         WCSession.default.delegate = self
         WCSession.default.activate()
+        outbox.reconcile(acked: Set(snapshot.acked ?? []))
+        outbox.save()
     }
 
-    func send(_ message: WatchMessage) {
-        WCSession.default.transferUserInfo(message.userInfo)
-        pending = WCSession.default.outstandingUserInfoTransfers.count
+    // MARK: Entering
+
+    /// Capture never waits (invariant 7): this returns as soon as the entry is queued.
+    @discardableResult
+    func log() -> OutboxEntry { queue(OutboxEntry(id: UUID(), kind: .log, at: .now)) }
+
+    func retry(_ id: UUID) {
+        guard let i = outbox.entries.firstIndex(where: { $0.id == id }) else { return }
+        outbox.entries[i].state = .queued
+        outbox.entries[i].queuedAt = .now
+        outbox.save()
+        WCSession.default.transferUserInfo(outbox.entries[i].message.userInfo)   // same id: the phone saves it once
     }
+
+    func discard(_ id: UUID) {
+        outbox.entries.removeAll { $0.id == id && $0.state == .failed }
+        outbox.save()
+    }
+
+    private func queue(_ entry: OutboxEntry) -> OutboxEntry {
+        phoneNear = WCSession.default.isReachable
+        outbox.entries.append(entry)
+        outbox.save()
+        WCSession.default.transferUserInfo(entry.message.userInfo)
+        Haptic.saved(phoneNear: phoneNear)
+        return entry
+    }
+
+    // MARK: Receiving
 
     private func apply(_ data: Data) {
         guard let s = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) else { return }
         snapshot = s
         s.save()   // the complication reads it from the App Group
         WidgetCenter.shared.reloadAllTimelines()
+        outbox.reconcile(acked: Set(s.acked ?? []))
+        outbox.save()
     }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         nonisolated(unsafe) let ctx = session.receivedApplicationContext
         Task { @MainActor in
             if let d = ctx[WatchContext.snapshotKey] as? Data { self.apply(d) }
-            self.pending = WCSession.default.outstandingUserInfoTransfers.count
+            self.phoneNear = WCSession.default.isReachable
         }
     }
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext ctx: [String: Any]) {
         nonisolated(unsafe) let c = ctx
         Task { @MainActor in if let d = c[WatchContext.snapshotKey] as? Data { self.apply(d) } }
     }
-    nonisolated func session(_ session: WCSession, didFinish t: WCSessionUserInfoTransfer, error: Error?) {
-        Task { @MainActor in self.pending = WCSession.default.outstandingUserInfoTransfers.count }
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor in self.phoneNear = WCSession.default.isReachable }
     }
+    /// The phone has the entry (not yet saved: SAVED waits for the ack).
+    nonisolated func session(_ session: WCSession, didFinish t: WCSessionUserInfoTransfer, error: Error?) {
+        let id = (t.userInfo["id"] as? String).flatMap(UUID.init)
+        let failed = error != nil
+        Task { @MainActor in
+            guard let id else { return }
+            self.outbox.set(id, failed ? .failed : .sent)
+            self.outbox.save()
+        }
+    }
+}
+
+/// The approved haptic set (WATCH-DESIGN §2).
+enum Haptic {
+    static func play(_ type: WKHapticType) { WKInterfaceDevice.current().play(type) }
+    static func press() { play(.click) }
+    static func saved(phoneNear: Bool) { play(phoneNear ? .success : .retry) }   // away: retry (Q4)
+    static func confirmDelete() { play(.retry) }                                    // Q3
+    static func limitUp() { play(.directionUp) }
+    static func limitDown() { play(.directionDown) }
+    static func away() { play(.failure) }
 }
