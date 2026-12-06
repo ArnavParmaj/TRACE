@@ -14,7 +14,7 @@ enum Route: Hashable {
 
 struct HomeView: View {
     private let link = WatchLink.shared
-    @State private var path: [Route] = []
+    @State private var path: [Route] = ProcessInfo.processInfo.arguments.contains("-openAmount") ? [.amount] : []   // debug only
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -109,25 +109,25 @@ struct GlanceView: View {
 }
 
 struct AmountView: View {
-    static let maxRupees = Double(WatchAmount.maxRupees)
-    @State private var rupees = 0.0
+    @State private var steps = 0.0   // crown position; WatchAmount turns it into rupees
+    private var rupees: Int { WatchAmount.rupees(steps: Int(steps)) }
 
     var body: some View {
         VStack(spacing: 6) {
-            Text("₹\(Int(rupees).formatted())").font(.title2.monospacedDigit()).foregroundStyle(Color.ink)
-                .focusable().digitalCrownRotation($rupees, from: 0, through: Self.maxRupees, by: 1, sensitivity: .high,
-                                                  isContinuous: false, isHapticFeedbackEnabled: true)
+            Text("₹\(rupees.formatted())").font(.title2.monospacedDigit()).foregroundStyle(Color.ink)
+                .focusable().digitalCrownRotation($steps, from: 0, through: Double(WatchAmount.maxSteps), by: 1,
+                                                  sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
             LazyVGrid(columns: [GridItem(), GridItem()], spacing: 6) {
                 ForEach(WatchAmount.presets, id: \.self) { p in
-                    Button { rupees = Double(p) } label: { Tile("₹\(p)", fill: .surfaceRule, ink: .ink) }
+                    Button { steps = Double(WatchAmount.steps(forRupees: p)) } label: { Tile("₹\(p)", fill: .surfaceRule, ink: .ink) }
                         .buttonStyle(PressStyle())
                 }
             }
-            NavigationLink(value: Route.category(amountMinor: WatchAmount.paise(rupees: Int(rupees)))) { Tile("NEXT", fill: .accent, ink: .ground) }
+            NavigationLink(value: Route.category(amountMinor: WatchAmount.paise(rupees: rupees))) { Tile("NEXT", fill: .accent, ink: .ground) }
                 .buttonStyle(PressStyle()).disabled(rupees < 1)
         }
-        .onChange(of: rupees) { old, new in
-            if new >= Self.maxRupees, old < new { Haptic.limitUp() }
+        .onChange(of: steps) { old, new in
+            if new >= Double(WatchAmount.maxSteps), old < new { Haptic.limitUp() }
             if new <= 0, old > new { Haptic.limitDown() }
         }
         .navigationTitle("AMOUNT")
