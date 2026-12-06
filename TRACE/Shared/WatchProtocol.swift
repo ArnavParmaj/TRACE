@@ -1,0 +1,39 @@
+import Foundation
+
+/// What the watch sends the phone. Plist types only, so `transferUserInfo` can queue it
+/// while the phone is out of reach. `id` makes a retried transfer harmless.
+enum WatchMessage: Equatable, Sendable {
+    case log(id: UUID, at: Date)
+    case expense(id: UUID, category: String, amountMinor: Int, at: Date)
+
+    var userInfo: [String: Any] {
+        switch self {
+        case let .log(id, at):
+            ["kind": "log", "id": id.uuidString, "at": at.timeIntervalSince1970]
+        case let .expense(id, category, amountMinor, at):
+            ["kind": "expense", "id": id.uuidString, "category": category, "amount": amountMinor, "at": at.timeIntervalSince1970]
+        }
+    }
+
+    init?(userInfo i: [String: Any]) {
+        guard let kind = i["kind"] as? String, let s = i["id"] as? String, let id = UUID(uuidString: s),
+              let t = i["at"] as? TimeInterval else { return nil }
+        let at = Date(timeIntervalSince1970: t)
+        switch kind {
+        case "log": self = .log(id: id, at: at)
+        case "expense":
+            guard let c = i["category"] as? String, let a = i["amount"] as? Int else { return nil }
+            self = .expense(id: id, category: c, amountMinor: a, at: at)
+        default: return nil
+        }
+    }
+
+    var id: UUID {
+        switch self { case let .log(id, _), let .expense(id, _, _, _): id }
+    }
+}
+
+/// The phone-to-watch application context: the widget snapshot, which holds no money.
+enum WatchContext {
+    static let snapshotKey = "snapshot"
+}

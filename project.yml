@@ -77,7 +77,11 @@ targets:
     type: application
     platform: watchOS
     deploymentTarget: "11.0"
-    sources: [TRACEWatch]
+    sources:
+      - TRACEWatch
+      - TRACE/Shared/WidgetSnapshot.swift
+      - TRACE/Shared/WatchProtocol.swift
+      - TRACE/Bike/Due.swift
     dependencies:
       - target: TRACEWatchWidgets
         embed: true
@@ -88,16 +92,27 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: TRACE
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.arnavparmaj.trace
         SKIP_INSTALL: YES
+    entitlements:
+      path: TRACEWatch/TRACEWatch.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.arnavparmaj.trace]
   TRACEWatchWidgets:
     type: app-extension
     platform: watchOS
     deploymentTarget: "11.0"
-    sources: [TRACEWatchWidgets]
+    sources:
+      - TRACEWatchWidgets
+      - TRACE/Shared/WidgetSnapshot.swift
+      - TRACE/Bike/Due.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.arnavparmaj.trace.watchkitapp.widgets
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
+    entitlements:
+      path: TRACEWatchWidgets/TRACEWatchWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.arnavparmaj.trace]
     info:
       path: TRACEWatchWidgets/Info.plist
       properties:
