@@ -165,9 +165,10 @@ arrive at v2 with accounts and selective sharing.
 | Gear and modifications log | Plain CRUD with no urgency. v1.5. |
 | Ride quality metrics (lean angle, braking, vibration) | A new CoreMotion subsystem, worst battery cost, least proven value. |
 | Widget / Control Center control | Blocked pending the App Groups spike; Action Button covers the need. |
-| Android, iPad, Apple Watch | Watch is tempting and wrong — it doubles surface area before v1 proves itself. |
+| Android, iPad | Out of scope. |
+| Apple Watch | Was excluded as tempting and wrong; reversed by decision 102. Planned in `WATCH-PLAN.md`. |
 | Offline basemap tiles | MapKit offers no sanctioned offline tile cache. See Dependencies. |
-| Expense splitting between riders | Money never syncs. Splitting inherently requires sharing it. |
+| Expense splitting between riders | Money is owner-only (decision 103). Splitting inherently requires sharing it. |
 | CSV/PDF export | Useful, not load-bearing. Early v1.5. |
 
 ### Future scope (v2+)
@@ -175,7 +176,7 @@ arrive at v2 with accounts and selective sharing.
 - **v2 (requires $99/yr):** Sign in with Apple, CloudKit sync, TestFlight distribution
   to friends, selective ride sharing, friend leaderboards, home-location privacy zones.
 - **v3 (public release):** App Store listing, privacy policy, data-deletion flow,
-  onboarding for users who are not the author, optional Apple Watch companion,
+  onboarding for users who are not the author,
   ride quality metrics if demand appears.
 
 ---
@@ -247,7 +248,8 @@ arrive at v2 with accounts and selective sharing.
   `completeUntilFirstUserAuthentication` class: unreadable until the first unlock after a
   restart. Not `Complete`, which would block the ride recorder's locked-screen saves (decision 69).
 - **Expense data is `syncScope = .localOnly`, enforced at the model layer** — not by
-  convention. No future sync, export or analytics path may read it.
+  convention. No sharing, export-to-others or analytics path may read it (owner-only,
+  decision 103).
 - No analytics SDK, no crash reporter that transmits, no third-party telemetry. Ever.
 - Document attachments (insurance PDFs, RC images) stored in the app container only,
   never in shared storage or Photos.
@@ -409,7 +411,7 @@ replaces it with objectivity risk: there is nobody to say the idea is wrong.
 - Nobody externally, while the app is personal. There is no organisation to report to,
   and inventing one would be ceremony.
 - At public release: Apple App Review, and users via a privacy policy that states
-  plainly that expense data never leaves the device.
+  plainly that expense data is private to the owner and never shared (decision 103).
 
 ---
 
