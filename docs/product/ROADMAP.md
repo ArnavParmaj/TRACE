@@ -120,6 +120,9 @@ every screen, store file protection (default `completeUntilFirstUserAuthenticati
 ---
 
 ## Dogfood — 8 weeks after v1 ships
+**Skipped by the owner on 2026-12-06 (decision 104).** The text below is kept as written; the
+Apple Watch plan (`WATCH-PLAN.md`) goes ahead without it.
+
 No new features. Fix bugs, tune thresholds, measure against PRD §2:
 capture rate ≥85%, fuel logged within 60s ≥90%, used 5 of 7 days in week 8.
 - **Gate to v1.5:** the author is still using it in week 8. If not, find out why
@@ -145,7 +148,7 @@ Trigger is open (PRD Q7): a date, or when the friend trial demands it.
 ## v3 — public release
 App Store listing, privacy policy, App Review justification for background location,
 data-deletion flow, onboarding for people who are not the author, a revenue answer
-(PRD Q11). Apple Watch and ride-quality metrics only if demand appears.
+(PRD Q11). Ride-quality metrics only if demand appears. The Apple Watch companion moved up: see `WATCH-PLAN.md` (decision 102).
 
 ---
 

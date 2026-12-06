@@ -21,9 +21,11 @@ needs a paid entitlement without saying so out loud.
 
 ## Invariants — do not violate these without asking
 
-1. **Money never leaves the device.** `Expense` is `syncScope = .localOnly`,
-   enforced at the model level. No sync, export-to-friends, or analytics path may
-   read it — now or in v2. This is a product promise, not a preference.
+1. **Money is owner-only** (decision 103, replaces "never leaves the device"). `Expense`
+   keeps `syncScope = .localOnly` at the model level. It may sit in the owner's device
+   backup and reach the owner's own paired devices (the watch). No sharing path, friends
+   path, export-to-others or analytics path may ever read it. Whether it syncs to the
+   owner's own iCloud is a v2 decision, not made here.
 2. **Money is `Int` minor units (paise).** Never `Double`, never `Float`,
    never `NSDecimalNumber` in the store. Format only at the view layer.
 3. **Every model carries all five sync fields**: `id: UUID`, `ownerID: UUID`,

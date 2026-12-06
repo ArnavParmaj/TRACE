@@ -44,8 +44,10 @@ $99 account. Every friend is a full user with their own account and their own da
 other's records.
 
 ## Privacy rule (fixed)
-- **Money never leaves the device. No sync, no sharing, no exceptions** — including
-  in the public version. It is the one permanently local pillar.
+- **Money is owner-only** (decision 103). It is never shown to another user, never shared,
+  never used in analytics, including in the public version. It may sit in the owner's
+  device backup and reach the owner's own paired devices (the Apple Watch). Whether it
+  also syncs to the owner's own iCloud is left to v2.
 - Rides and ops data are shareable once sharing exists, per the owner's choice.
 - Home start/end fuzzing: deferred to v2, when routes can actually leave the phone.
 

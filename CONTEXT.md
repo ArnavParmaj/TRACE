@@ -77,11 +77,14 @@ sync-ready even while fully offline: UUIDs not autoincrements, `ownerID` on ever
 record, timestamps, soft deletes, and a `CurrentUser` abstraction with a local stub.
 That discipline costs an afternoon now and a data-layer rewrite later.
 
-One promise is permanent and overrides convenience: **money never leaves the device.**
-`Expense` is `syncScope = .localOnly`, enforced at the model layer, in v1 and in every
-version after.
+One promise is permanent and overrides convenience: **money is owner-only** (decision 103).
+`Expense` is `syncScope = .localOnly`, enforced at the model layer. It is never shown to
+another user, shared or used in analytics. Device backup and the owner's own paired
+devices (the watch) are allowed.
 
 ## Where things stand
+
+**Latest (2026-12-06), Apple Watch planned, not built.** The owner chose a dependent companion (phone stays the only recorder, no watch GPS, optional mirroring set in Settings), four waves, owner-only money, and to skip the dogfood. Plan: `docs/product/WATCH-PLAN.md` (decisions 102-104). Nothing is built.
 
 **Latest (2026-11-15), Ride mode on the handlebar.** Since 7 Nov: ride speed and map-line fixes (decisions 84, 87), landscape Ride mode with Apple Music controls (85), no backend for now (86). 15 Nov: LOCK button turns the screen off in-app, hold 1 s to wake (88); top bar is LOCK and CLOSE only, PAUSE sits beside HOLD TO STOP (89); portrait has the telemetry / music swipe pane too (90). The rider's mount covers the hardware buttons: every control must be on screen. Phone is now the new iPhone (see memory `device-run`). Home-screen widgets built (decision 91): `TRACEHome` small and medium with 8 states by priority, `TRACEStart` tile; `-widgetGallery` launch argument shows every state in the simulator. Widget taps open the screen each state shows, LOG confirms with a LOGGED label and a notification, and NEXT DUE opens a read-only task page with MARK DONE (decisions 92–94); snooze built (decision 97: a stored quiet period, due state stays computed). Dynamic Type capped at the window so sheets hold it (95–96). Lock-screen widgets added (decision 99: the same widget in circular, rectangular and inline). Map navigation is parked on branch `future/ride-map` (decision 98). Phone checks M3–M7 passed (owner, 2026-11-16; M7 = a 200 km ride opens fast, last trip cost shows from a cold open). Not yet checked on the phone's home screen. Not yet checked on the phone: lock brightness and heat, music page fit in portrait, parked speed reading 0.
 
