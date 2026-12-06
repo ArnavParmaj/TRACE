@@ -27,6 +27,11 @@ final class WatchLink: NSObject, WCSessionDelegate {
     @discardableResult
     func log() -> OutboxEntry { queue(OutboxEntry(id: UUID(), kind: .log, at: .now)) }
 
+    @discardableResult
+    func addExpense(amountMinor: Int, category: String) -> OutboxEntry {
+        queue(OutboxEntry(id: UUID(), kind: .expense, at: .now, category: category, amountMinor: amountMinor))
+    }
+
     func retry(_ id: UUID) {
         guard let i = outbox.entries.firstIndex(where: { $0.id == id }) else { return }
         outbox.entries[i].state = .queued

@@ -38,7 +38,14 @@ private struct Boom: Error {}
 
     @Test func everyWatchCategoryExistsOnThePhone() {
         // The watch's category list is plain strings; this keeps it in step with the phone's enum.
-        #expect(["fuel", "food", "parts", "parking", "other"] == ExpenseCategory.allCases.map(\.rawValue))
+        #expect(WatchAmount.categories == ExpenseCategory.allCases.map(\.rawValue))
+    }
+
+    @Test func rupeesBecomePaiseAndStayInRange() {
+        #expect(WatchAmount.paise(rupees: 500) == 50_000)
+        #expect(WatchAmount.paise(rupees: -5) == 0)
+        #expect(WatchAmount.paise(rupees: .max) == 999_999_900)   // capped, never overflows
+        #expect(WatchAmount.presets == [100, 200, 500, 1000])
     }
 
     // MARK: saving

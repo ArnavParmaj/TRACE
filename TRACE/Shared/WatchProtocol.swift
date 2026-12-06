@@ -37,3 +37,14 @@ enum WatchMessage: Equatable, Sendable {
 enum WatchContext {
     static let snapshotKey = "snapshot"
 }
+
+/// Amount entry on the watch: presets, the crown's range and the categories. Money is `Int` paise (invariant 2).
+enum WatchAmount {
+    static let presets = [100, 200, 500, 1000]
+    /// The phone's ExpenseSheet cap: seven whole digits.
+    static let maxRupees = 9_999_999
+    /// Same raw values as the phone's `ExpenseCategory`, in its order.
+    static let categories = ["fuel", "food", "parts", "parking", "other"]
+
+    static func paise(rupees: Int) -> Int { max(0, min(rupees, maxRupees)) * 100 }
+}

@@ -8,7 +8,8 @@ struct TRACEWatchApp: App {
 }
 
 enum Route: Hashable {
-    case glance, outbox
+    case glance, amount, outbox
+    case category(amountMinor: Int)
 }
 
 struct HomeView: View {
@@ -23,13 +24,16 @@ struct HomeView: View {
                         .buttonStyle(PressStyle())
                     Button { link.log() } label: { Tile("LOG", fill: .accent, ink: .ground) }
                         .buttonStyle(PressStyle(haptic: false))
-                    Tile("ADD EXPENSE", fill: .surfaceLine, ink: .inkFaint)   // S1.4
+                    NavigationLink(value: Route.amount) { Tile("ADD EXPENSE", fill: .surfaceRule, ink: .ink) }
+                        .buttonStyle(PressStyle())
                     status
                 }
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .glance: GlanceView(snapshot: link.snapshot)
+                case .amount: AmountView()
+                case .category(let amount): CategoryView(amountMinor: amount) { path = [] }
                 case .outbox: OutboxView()
                 }
             }
@@ -104,13 +108,58 @@ struct GlanceView: View {
     }
 }
 
+struct AmountView: View {
+    static let maxRupees = Double(WatchAmount.maxRupees)
+    @State private var rupees = 0.0
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("₹\(Int(rupees).formatted())").font(.title2.monospacedDigit()).foregroundStyle(Color.ink)
+                .focusable().digitalCrownRotation($rupees, from: 0, through: Self.maxRupees, by: 1, sensitivity: .high,
+                                                  isContinuous: false, isHapticFeedbackEnabled: true)
+            LazyVGrid(columns: [GridItem(), GridItem()], spacing: 6) {
+                ForEach(WatchAmount.presets, id: \.self) { p in
+                    Button { rupees = Double(p) } label: { Tile("₹\(p)", fill: .surfaceRule, ink: .ink) }
+                        .buttonStyle(PressStyle())
+                }
+            }
+            NavigationLink(value: Route.category(amountMinor: WatchAmount.paise(rupees: Int(rupees)))) { Tile("NEXT", fill: .accent, ink: .ground) }
+                .buttonStyle(PressStyle()).disabled(rupees < 1)
+        }
+        .onChange(of: rupees) { old, new in
+            if new >= Self.maxRupees, old < new { Haptic.limitUp() }
+            if new <= 0, old > new { Haptic.limitDown() }
+        }
+        .navigationTitle("AMOUNT")
+    }
+}
+
+struct CategoryView: View {
+    let amountMinor: Int
+    let done: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                ForEach(WatchAmount.categories, id: \.self) { c in
+                    Button { WatchLink.shared.addExpense(amountMinor: amountMinor, category: c); done() } label: {
+                        Tile(c.uppercased(), fill: .surfaceRule, ink: .ink)
+                    }
+                    .buttonStyle(PressStyle(haptic: false))
+                }
+            }
+        }
+        .navigationTitle("₹\((amountMinor / 100).formatted())")
+    }
+}
+
 struct OutboxView: View {
     private let link = WatchLink.shared
     var body: some View {
         List {
             ForEach(link.outbox.entries.filter { $0.state != .saved }) { e in
                 VStack(alignment: .leading) {
-                    Text("LOG").font(.headline)
+                    Text(e.kind == .log ? "LOG" : "₹\(((e.amountMinor ?? 0) / 100).formatted()) \((e.category ?? "").uppercased())").font(.headline)
                     Text(e.state.rawValue.uppercased()).font(.footnote).foregroundStyle(e.state == .failed ? Color.alarmInk : Color.inkDim)
                     if e.state == .failed {
                         Button("RETRY") { link.retry(e.id) }
