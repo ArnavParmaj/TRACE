@@ -97,3 +97,51 @@ private struct Boom: Error {}
         #expect(try capture.log(at: Date(timeIntervalSince1970: 50)).rideID == nil)    // before it started
     }
 }
+
+/// The watch's outbox lives in Shared so the phone's tests cover its rules.
+@Suite struct WatchOutboxTests {
+    let t = Date(timeIntervalSince1970: 1_000_000)
+    func entry(_ at: Date = Date(timeIntervalSince1970: 1_000_000), state: OutboxEntry.State = .queued) -> OutboxEntry {
+        var e = OutboxEntry(id: UUID(), kind: .log, at: at)
+        e.state = state
+        e.queuedAt = at
+        return e
+    }
+
+    @Test func anAckedEntryBecomesSaved() {
+        let a = entry(), b = entry()
+        var o = Outbox(entries: [a, b])
+        o.reconcile(acked: [a.id], now: t)
+        #expect(o.entries.map(\.state) == [.saved, .queued])
+        #expect(o.waiting.map(\.id) == [b.id])
+    }
+
+    @Test func anEntryUnackedFor24HoursFails() {
+        var o = Outbox(entries: [entry()])
+        o.reconcile(acked: [], now: t.addingTimeInterval(24 * 3600 - 1))
+        #expect(o.entries[0].state == .queued)
+        o.reconcile(acked: [], now: t.addingTimeInterval(24 * 3600 + 1))
+        #expect(o.entries[0].state == .failed)
+        #expect(o.failed.count == 1)
+    }
+
+    @Test func aSavedEntryNeverGoesBack() {
+        var o = Outbox(entries: [entry(state: .saved)])
+        let id = o.entries[0].id
+        o.set(id, .failed)
+        o.reconcile(acked: [], now: t.addingTimeInterval(48 * 3600))
+        #expect(o.entries[0].state == .saved)
+    }
+
+    @Test func onlyTheLastFewSavedAreKept() {
+        var o = Outbox(entries: (0..<8).map { _ in entry() })
+        o.reconcile(acked: Set(o.entries.map(\.id)), now: t)
+        #expect(o.entries.count == Outbox.keepSaved)
+    }
+
+    @Test func aRetriedEntryKeepsItsID() {
+        let e = entry()
+        #expect(e.message.id == e.id)
+        #expect(WatchMessage(userInfo: e.message.userInfo)?.id == e.id)
+    }
+}

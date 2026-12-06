@@ -82,7 +82,9 @@ targets:
       - TRACE/Shared/WidgetSnapshot.swift
       - TRACE/Shared/LockLines.swift
       - TRACE/Shared/WatchProtocol.swift
+      - TRACE/Shared/WatchOutbox.swift
       - TRACE/Bike/Due.swift
+      - TRACE/Design/Tokens.swift
     dependencies:
       - target: TRACEWatchWidgets
         embed: true
