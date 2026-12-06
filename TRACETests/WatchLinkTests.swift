@@ -48,17 +48,20 @@ private struct Boom: Error {}
         #expect(WatchAmount.presets == [100, 200, 500, 1000])
     }
 
-    @Test func theCrownStepsGrowByTens() {
-        #expect([0, 1, 999, 1000, 1001, 1900, 1901, 2800].map { WatchAmount.rupees(steps: $0) }
-                == [0, 1, 999, 1000, 1010, 10_000, 10_100, 100_000])
-        #expect(WatchAmount.rupees(steps: WatchAmount.maxSteps) == WatchAmount.maxRupees)
-        #expect(WatchAmount.rupees(steps: WatchAmount.maxSteps + 50) == WatchAmount.maxRupees)
-        #expect(WatchAmount.maxSteps < 6000)   // a small detent table: ten million killed the app
+    @Test func theStepCyclesOneTenHundredThousand() {
+        #expect(WatchAmount.steps == [1, 10, 100, 1000])
+        var s = 1
+        var seen: [Int] = []
+        for _ in 0..<5 { s = WatchAmount.nextStep(after: s); seen.append(s) }
+        #expect(seen == [10, 100, 1000, 1, 10])
     }
 
-    @Test func aPresetLandsOnItsOwnAmount() {
-        for p in WatchAmount.presets { #expect(WatchAmount.rupees(steps: WatchAmount.steps(forRupees: p)) == p) }
-        #expect(WatchAmount.steps(forRupees: 500) == 500)
+    @Test func theCrownMovesByTheStepAndStopsAtTheEnds() {
+        #expect(WatchAmount.adjust(250, by: 3, step: 10) == (280, false))
+        #expect(WatchAmount.adjust(250, by: -2, step: 100) == (50, false))
+        #expect(WatchAmount.adjust(5, by: -1, step: 10) == (1, true))      // never below 1 rupee
+        #expect(WatchAmount.adjust(9_999_000, by: 5, step: 1000) == (WatchAmount.maxRupees, true))
+        #expect(WatchAmount.adjust(WatchAmount.maxRupees, by: 1, step: 1) == (WatchAmount.maxRupees, true))
     }
 
     // MARK: saving

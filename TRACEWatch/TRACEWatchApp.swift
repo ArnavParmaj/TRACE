@@ -1,15 +1,30 @@
 import SwiftUI
 
-/// Plain placeholder styling on the real tokens: restyle once the mockup direction is picked.
 @main
 struct TRACEWatchApp: App {
-    init() { WatchLink.shared.start() }
+    init() {
+        Fonts.register()
+        WatchLink.shared.start()
+    }
     var body: some Scene { WindowGroup { HomeView() } }
 }
 
 enum Route: Hashable {
-    case glance, amount, outbox
-    case category(amountMinor: Int)
+    case glance, outbox, amount, presets
+    case category(rupees: Int)
+    case logged(UUID)
+    case saved(UUID, line: String)
+}
+
+/// What the rider sees about an entry's journey: sent, queued, saved.
+func status(_ e: OutboxEntry?, phoneNear: Bool) -> String {
+    switch e?.state {
+    case .queued: phoneNear ? "SENT TO PHONE" : "QUEUED · SENDS WHEN PHONE IS NEAR"
+    case .sent: "SENT TO PHONE"
+    case .saved: "SAVED ON PHONE"
+    case .failed: "FAILED · RETRY IN OUTBOX"
+    case nil: ""
+    }
 }
 
 struct HomeView: View {
@@ -19,74 +34,73 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(spacing: 8) {
-                    NavigationLink(value: Route.glance) { DueTile(snapshot: link.snapshot) }
-                        .buttonStyle(PressStyle())
-                    Button { link.log() } label: { Tile("LOG", fill: .accent, ink: .ground) }
-                        .buttonStyle(PressStyle(haptic: false))
-                    NavigationLink(value: Route.amount) { Tile("ADD EXPENSE", fill: .surfaceRule, ink: .ink) }
-                        .buttonStyle(PressStyle())
-                    status
+                VStack(spacing: 6) {
+                    NavigationLink(value: Route.glance) { DueRing(snapshot: link.snapshot) }.buttonStyle(.plain)
+                    HStack(spacing: 6) {
+                        Button { path = [.logged(link.log().id)] } label: { Pill(text: "LOG") }
+                            .buttonStyle(PressStyle(haptic: false))
+                        NavigationLink(value: Route.amount) {
+                            Text("₹").font(.oswald(26, .bold)).foregroundStyle(Color.ink).frame(width: 60, height: 60)
+                                .overlay(Circle().stroke(Color.accent, lineWidth: 2))
+                        }.buttonStyle(PressStyle()).accessibilityLabel("Add expense")
+                    }
+                    footer
                 }
+                .padding(.horizontal, 4)
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .glance: GlanceView(snapshot: link.snapshot)
-                case .amount: AmountView()
-                case .category(let amount): CategoryView(amountMinor: amount) { path = [] }
                 case .outbox: OutboxView()
+                case .amount: AmountView()
+                case .presets: PresetsView { AmountDraft.shared.rupees = $0; path.removeLast() }
+                case .category(let rupees): CategoryView(rupees: rupees) { entry, line in path = [.saved(entry.id, line: line)] }
+                case .logged(let id): ResultView(title: "LOGGED", line: nil, id: id, note: "FINISH IT IN THE APP LATER") { path = [] }
+                case .saved(let id, let line): ResultView(title: "SAVED", line: line, id: id, note: nil) { path = [] }
                 }
             }
         }
-        .onOpenURL { _ in path = [] }   // the quick-LOG complication lands here, on the LOG button
+        .onOpenURL { _ in path = [] }
         .background(Color.ground)
     }
 
-    /// What happened to the last entry, then anything still waiting or failed.
-    @ViewBuilder private var status: some View {
+    /// Anything still waiting or failed, as a quiet line.
+    @ViewBuilder private var footer: some View {
         let o = link.outbox
-        if let last = o.entries.last {
-            Text(describe(last)).font(.footnote).foregroundStyle(Color.inkDim)
-        }
         if !o.failed.isEmpty {
-            NavigationLink(value: Route.outbox) { Text("\(o.failed.count) FAILED · RETRY").foregroundStyle(Color.alarmInk) }
-        } else if o.waiting.count > 1 {
-            NavigationLink(value: Route.outbox) { Text("\(o.waiting.count) WAITING FOR PHONE").foregroundStyle(Color.inkDim) }
-        }
-    }
-
-    private func describe(_ e: OutboxEntry) -> String {
-        let what = e.kind == .log ? "LOG" : "EXPENSE"
-        return switch e.state {
-        case .queued: "\(what) QUEUED"
-        case .sent: "\(what) SENT TO PHONE"
-        case .saved: "\(what) SAVED"
-        case .failed: "\(what) FAILED"
+            NavigationLink(value: Route.outbox) { Text("\(o.failed.count) FAILED · RETRY").font(.oswald(13, .semibold)).tracking(1).foregroundStyle(Color.alarmInk) }.buttonStyle(.plain)
+        } else if !o.waiting.isEmpty {
+            NavigationLink(value: Route.outbox) { Text("\(o.waiting.count) WAITING FOR PHONE").font(.oswald(13, .semibold)).tracking(1).foregroundStyle(Color.inkMuted) }.buttonStyle(.plain)
+        } else if let last = o.entries.last {
+            Text(status(last, phoneNear: link.phoneNear)).caption()
         }
     }
 }
 
-struct Tile: View {
-    let text: String, fill: Color, ink: Color, height: CGFloat
-    init(_ text: String, fill: Color, ink: Color, height: CGFloat = 44) { self.text = text; self.fill = fill; self.ink = ink; self.height = height }
-    var body: some View {
-        Text(text).font(.headline).foregroundStyle(ink)
-            .frame(maxWidth: .infinity, minHeight: height)
-            .background(fill, in: .rect(cornerRadius: 26))
-    }
-}
-
-/// Next thing due, in the words of the home-screen widget.
-struct DueTile: View {
+/// The next thing due, as the gauge: a number in the middle, what it counts and what it is.
+struct DueRing: View {
     let snapshot: WidgetSnapshot
     var body: some View {
-        let l = LockLines(snapshot.state(at: .now))
-        VStack(alignment: .leading, spacing: 2) {
-            Text(l.kicker).font(.caption2).foregroundStyle(Color.inkMuted)
-            Text(l.title).font(.headline).foregroundStyle(l.kicker == "OVERDUE" ? Color.alarmInk : Color.ink).lineLimit(1)
-            if !l.detail.isEmpty { Text(l.detail).font(.footnote).foregroundStyle(Color.inkDim) }
+        let state = snapshot.state(at: .now)
+        let l = LockLines(state)
+        let line: DueLine? = if case .due(let d) = state { d } else { nil }
+        let over = line?.urgency == .overdue
+        let tint: Color = over ? .alarm : line?.urgency == .soon ? .accent : .inkMuted
+        ZStack {
+            GaugeRing(value: line == nil ? 0 : over ? 1 : 1 - (line?.progress ?? 0), color: tint)
+            if case .empty = state {
+                Text(l.title).font(.oswald(18, .bold)).tracking(1).foregroundStyle(Color.inkDim).multilineTextAlignment(.center).padding(.horizontal, 18)
+            } else {
+            VStack(spacing: 1) {
+                Text(over ? "−\(l.big)" : l.big).font(.oswald(l.big.count > 4 ? 28 : 38, .bold)).monospacedDigit()
+                    .foregroundStyle(over ? Color.alarmInk : Color.ink).lineLimit(1).minimumScaleFactor(0.5)
+                Text(over ? "OVERDUE" : l.unit.isEmpty ? l.kicker : "\(l.unit) TO").caption()
+                Text(l.title).font(.condensed(11, .bold)).tracking(1).foregroundStyle(Color.inkDim).lineLimit(1).minimumScaleFactor(0.6)
+            }.padding(.horizontal, 14)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(width: 112, height: 112)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -94,83 +108,138 @@ struct GlanceView: View {
     let snapshot: WidgetSnapshot
     var body: some View {
         let lines = snapshot.dueLines(at: .now)
-        List {
-            if lines.isEmpty { Text(snapshot.hasBike ? "ALL CLEAR" : "OPEN TRACE ON PHONE").foregroundStyle(Color.inkDim) }
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
-                VStack(alignment: .leading) {
-                    Text(l.label).font(.headline).foregroundStyle(l.urgency == .overdue ? Color.alarmInk : Color.ink)
-                    Text(l.amount == 0 ? "TODAY" : "\(l.amount) \(l.unit) \(l.urgency == .overdue ? "OVER" : "LEFT")")
-                        .font(.footnote).foregroundStyle(Color.inkDim)
+        ScrollView {
+            VStack(spacing: 6) {
+                if lines.isEmpty { Text(snapshot.hasBike ? "ALL CLEAR" : "OPEN TRACE ON PHONE").caption().padding(.top, 20) }
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                    let tint: Color = l.urgency == .overdue ? .alarmInk : l.urgency == .soon ? .accent : .inkDim
+                    RowCell(title: l.label, detail: l.urgency == .overdue ? "OVERDUE" : l.urgency == .soon ? "DUE SOON" : "OK",
+                            value: l.amount == 0 ? "TODAY" : "\(l.amount) \(l.unit)", valueColor: tint, alarm: l.urgency == .overdue)
                 }
-            }
+            }.padding(.horizontal, 4)
         }
-        .navigationTitle("DUE")
+        .navigationTitle("DUE").navigationBarTitleDisplayMode(.inline)
     }
 }
 
+/// The amount being entered. Shared, so the presets screen can set it and the dial shows it on return.
+@MainActor @Observable final class AmountDraft {
+    static let shared = AmountDraft()
+    var rupees = 250
+}
+
+/// Crown sets the amount; tapping the dial cycles the step 1, 10, 100, 1000.
 struct AmountView: View {
-    @State private var steps = 0.0   // crown position; WatchAmount turns it into rupees
-    private var rupees: Int { WatchAmount.rupees(steps: Int(steps)) }
+    private let draft = AmountDraft.shared
+    @State private var step = 1
+    @State private var crown = 0.0
+    @State private var lastWhole = 0   // the crown is continuous: count whole units, never lose the fraction
 
     var body: some View {
-        ScrollView {
-          VStack(spacing: 6) {
-            Text("₹\(rupees.formatted())").font(.title3.monospacedDigit()).foregroundStyle(Color.ink)
-                .focusable().digitalCrownRotation($steps, from: 0, through: Double(WatchAmount.maxSteps), by: 1,
-                                                  sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
-            LazyVGrid(columns: [GridItem(), GridItem()], spacing: 6) {
-                ForEach(WatchAmount.presets, id: \.self) { p in
-                    Button { steps = Double(WatchAmount.steps(forRupees: p)) } label: { Tile("₹\(p)", fill: .surfaceRule, ink: .ink, height: 38) }
-                        .buttonStyle(PressStyle())
+        let rupees = draft.rupees
+        VStack(spacing: 4) {
+            Button { step = WatchAmount.nextStep(after: step); Haptic.press() } label: {
+                ZStack {
+                    Text("₹\(rupees.formatted())").font(.oswald(rupees >= 1_000_000 ? 30 : rupees >= 100_000 ? 38 : 46, .bold)).monospacedDigit()
+                        .foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 4)
                 }
+                .frame(maxWidth: .infinity, minHeight: 92)
             }
-            NavigationLink(value: Route.category(amountMinor: WatchAmount.paise(rupees: rupees))) { Tile("NEXT", fill: .accent, ink: .ground, height: 38) }
-                .buttonStyle(PressStyle()).disabled(rupees < 1)
-          }
+            .buttonStyle(.plain).focusable()
+            .digitalCrownRotation($crown, from: 0, through: 100, by: 1, sensitivity: .low, isContinuous: true, isHapticFeedbackEnabled: true)
+            .accessibilityLabel("Amount \(rupees) rupees, step \(step). Tap to change the step.")
+            Text("STEP ₹\(step.formatted()) · TAP NUMBER").caption()
+            HStack(spacing: 6) {
+                NavigationLink(value: Route.presets) { Pill(text: "PRESETS", kind: .secondary, size: 15) }.buttonStyle(PressStyle())
+                NavigationLink(value: Route.category(rupees: rupees)) { Pill(text: "NEXT", size: 18) }.buttonStyle(PressStyle())
+            }
         }
-        .onChange(of: steps) { old, new in
-            if new >= Double(WatchAmount.maxSteps), old < new { Haptic.limitUp() }
-            if new <= 0, old > new { Haptic.limitDown() }
+        .padding(.horizontal, 4)
+        .onChange(of: crown) { _, new in
+            let whole = Int(new.rounded(.down))
+            var d = whole - lastWhole
+            lastWhole = whole
+            if d > 50 { d -= 100 } else if d < -50 { d += 100 }   // the crown wraps from 100 to 0
+            guard d != 0 else { return }
+            let r = WatchAmount.adjust(draft.rupees, by: d, step: step)
+            draft.rupees = r.value
+            if r.hitLimit { d > 0 ? Haptic.limitUp() : Haptic.limitDown() }
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct PresetsView: View {
+    let pick: (Int) -> Void
+    var body: some View {
+        LazyVGrid(columns: [GridItem(spacing: 6), GridItem()], spacing: 6) {
+            ForEach(WatchAmount.presets, id: \.self) { p in
+                Button { Haptic.press(); pick(p) } label: { TileCell(text: "₹\(p)") }.buttonStyle(PressStyle(haptic: false))
+            }
+        }
+        .padding(.horizontal, 4).padding(.top, 14)
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
     }
 }
 
 struct CategoryView: View {
-    let amountMinor: Int
-    let done: () -> Void
-
+    let rupees: Int
+    let done: (OutboxEntry, String) -> Void
     var body: some View {
         ScrollView {
             VStack(spacing: 6) {
-                ForEach(WatchAmount.categories, id: \.self) { c in
-                    Button { WatchLink.shared.addExpense(amountMinor: amountMinor, category: c); done() } label: {
-                        Tile(c.uppercased(), fill: .surfaceRule, ink: .ink)
-                    }
-                    .buttonStyle(PressStyle(haptic: false))
+                ForEach(Array(WatchAmount.categories.enumerated()), id: \.offset) { i, c in
+                    Button {
+                        done(WatchLink.shared.addExpense(amountMinor: WatchAmount.paise(rupees: rupees), category: c), "₹\(rupees.formatted()) · \(c.uppercased())")
+                    } label: { RowCell(title: c.uppercased(), value: "\(i + 1)", valueColor: .inkMuted) }
+                        .buttonStyle(PressStyle(haptic: false))
                 }
-            }
+            }.padding(.horizontal, 4)
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationTitle("₹\((amountMinor / 100).formatted())")
+        .navigationTitle("₹\(rupees.formatted())").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// LOGGED or SAVED: the check, what happened, where it stands. Goes home on its own.
+struct ResultView: View {
+    let title: String
+    let line: String?
+    let id: UUID
+    let note: String?
+    let done: () -> Void
+    private let link = WatchLink.shared
+
+    var body: some View {
+        VStack(spacing: 8) {
+            CheckMark()
+            Text(title).font(.oswald(26, .bold)).tracking(3).foregroundStyle(Color.ink)
+            if let line { Text(line).font(.condensed(13, .bold)).tracking(1).foregroundStyle(Color.inkDim) }
+            Text(status(link.outbox.entries.first { $0.id == id }, phoneNear: link.phoneNear)).caption().multilineTextAlignment(.center)
+            if let note { Text(note).caption() }
+        }
+        .padding(.horizontal, 6)
+        .navigationBarBackButtonHidden()
+        .task { try? await Task.sleep(for: .seconds(2.2)); done() }
     }
 }
 
 struct OutboxView: View {
     private let link = WatchLink.shared
     var body: some View {
-        List {
-            ForEach(link.outbox.entries.filter { $0.state != .saved }) { e in
-                VStack(alignment: .leading) {
-                    Text(e.kind == .log ? "LOG" : "₹\(((e.amountMinor ?? 0) / 100).formatted()) \((e.category ?? "").uppercased())").font(.headline)
-                    Text(e.state.rawValue.uppercased()).font(.footnote).foregroundStyle(e.state == .failed ? Color.alarmInk : Color.inkDim)
-                    if e.state == .failed {
-                        Button("RETRY") { link.retry(e.id) }
-                        Button("DISCARD") { Haptic.confirmDelete(); link.discard(e.id) }
+        ScrollView {
+            VStack(spacing: 6) {
+                ForEach(link.outbox.entries.filter { $0.state != .saved }) { e in
+                    VStack(spacing: 6) {
+                        RowCell(title: e.kind == .log ? "LOG" : "₹\(((e.amountMinor ?? 0) / 100).formatted()) \((e.category ?? "").uppercased())",
+                                detail: e.state.rawValue.uppercased(), alarm: e.state == .failed)
+                        if e.state == .failed {
+                            Button { link.retry(e.id) } label: { Pill(text: "RETRY", size: 16) }.buttonStyle(PressStyle())
+                            Button { Haptic.confirmDelete(); link.discard(e.id) } label: { Pill(text: "DISCARD", kind: .secondary, size: 16) }.buttonStyle(PressStyle(haptic: false))
+                        }
                     }
                 }
-            }
+            }.padding(.horizontal, 4)
         }
-        .navigationTitle("OUTBOX")
+        .navigationTitle("OUTBOX").navigationBarTitleDisplayMode(.inline)
     }
 }
