@@ -53,7 +53,7 @@ struct HomeView: View {
                 case .glance: GlanceView(snapshot: link.snapshot)
                 case .outbox: OutboxView()
                 case .amount: AmountView()
-                case .presets: PresetsView()
+                case .presets: PresetsView { AmountDraft.shared.rupees = $0; path.removeLast() }
                 case .category(let rupees): CategoryView(rupees: rupees) { entry, line in path = [.saved(entry.id, line: line)] }
                 case .logged(let id): ResultView(title: "LOGGED", line: nil, id: id, note: "FINISH IT IN THE APP LATER") { path = [] }
                 case .saved(let id, let line): ResultView(title: "SAVED", line: line, id: id, note: nil) { path = [] }
@@ -122,55 +122,64 @@ struct GlanceView: View {
     }
 }
 
+/// The amount being entered. Shared, so the presets screen can set it and the dial shows it on return.
+@MainActor @Observable final class AmountDraft {
+    static let shared = AmountDraft()
+    var rupees = 250
+}
+
 /// Crown sets the amount; tapping the dial cycles the step 1, 10, 100, 1000.
 struct AmountView: View {
-    @Environment(\.dismiss) private var dismiss
-    static var amount = 250   // kept between visits, so presets and the next entry start from the last one
-    @State private var rupees = AmountView.amount
+    private let draft = AmountDraft.shared
     @State private var step = 1
     @State private var crown = 0.0
+    @State private var lastWhole = 0   // the crown is continuous: count whole units, never lose the fraction
 
     var body: some View {
-        VStack(spacing: 6) {
+        let rupees = draft.rupees
+        VStack(spacing: 4) {
             Button { step = WatchAmount.nextStep(after: step); Haptic.press() } label: {
                 ZStack {
                     DialRing(rupees: rupees, step: step)
-                    Text("₹\(rupees.formatted())").font(.oswald(rupees >= 1_000_000 ? 22 : rupees >= 100_000 ? 27 : 32, .bold)).monospacedDigit()
+                    Text("₹\(rupees.formatted())").font(.oswald(rupees >= 1_000_000 ? 20 : rupees >= 100_000 ? 24 : 30, .bold)).monospacedDigit()
                         .foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 16)
                 }
-                .frame(width: 104, height: 104)
+                .frame(width: 92, height: 92)
             }
             .buttonStyle(.plain).focusable()
-            .digitalCrownRotation($crown, from: 0, through: 100, by: 1, sensitivity: .medium, isContinuous: true, isHapticFeedbackEnabled: true)
+            .digitalCrownRotation($crown, from: 0, through: 100, by: 1, sensitivity: .high, isContinuous: true, isHapticFeedbackEnabled: true)
             .accessibilityLabel("Amount \(rupees) rupees, step \(step). Double tap to change the step.")
-            Text("CROWN · STEP ₹\(step.formatted()) · TAP DIAL").caption()
+            Text("STEP ₹\(step.formatted()) · TAP DIAL").caption()
             HStack(spacing: 6) {
                 NavigationLink(value: Route.presets) { Pill(text: "PRESETS", kind: .secondary, size: 15) }.buttonStyle(PressStyle())
                 NavigationLink(value: Route.category(rupees: rupees)) { Pill(text: "NEXT", size: 18) }.buttonStyle(PressStyle())
             }
         }
         .padding(.horizontal, 4)
-        .onChange(of: crown) { old, new in
-            var d = Int(new - old)
+        .onChange(of: crown) { _, new in
+            let whole = Int(new.rounded(.down))
+            var d = whole - lastWhole
+            lastWhole = whole
             if d > 50 { d -= 100 } else if d < -50 { d += 100 }   // the crown wraps from 100 to 0
-            let r = WatchAmount.adjust(rupees, by: d, step: step)
-            rupees = r.value; Self.amount = r.value
+            guard d != 0 else { return }
+            let r = WatchAmount.adjust(draft.rupees, by: d, step: step)
+            draft.rupees = r.value
             if r.hitLimit { d > 0 ? Haptic.limitUp() : Haptic.limitDown() }
         }
-        .navigationTitle("AMOUNT").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
     }
 }
 
 struct PresetsView: View {
-    @Environment(\.dismiss) private var dismiss
+    let pick: (Int) -> Void
     var body: some View {
         LazyVGrid(columns: [GridItem(spacing: 6), GridItem()], spacing: 6) {
             ForEach(WatchAmount.presets, id: \.self) { p in
-                Button { AmountView.amount = p; dismiss() } label: { TileCell(text: "₹\(p)") }.buttonStyle(PressStyle())
+                Button { Haptic.press(); pick(p) } label: { TileCell(text: "₹\(p)") }.buttonStyle(PressStyle(haptic: false))
             }
         }
         .padding(.horizontal, 4)
-        .navigationTitle("PRESETS").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
     }
 }
 
