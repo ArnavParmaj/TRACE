@@ -26,9 +26,9 @@
 | S1.0 | 1 | Foundation: targets, signing, link, snapshot | both | none |
 | S1.1 | 1 | Durable inbox, ack, log-to-ride match | phone | S1.0 |
 | S1.2 | 1 | Watch shell and LOG | watch | S1.1 |
-| S1.3 | 1 | Complications: next due and quick LOG | watch | S1.2 |
+| S1.3 | 1 | Complications: next due and quick LOG (PARKED, decision 108) | watch | S1.2 |
 | S1.4 | 1 | Money add: presets, crown, categories | watch | S1.2 |
-| S1.5 | 1 | Wave 1 close-out: styling, haptic audit, docs | both | S1.3, S1.4 |
+| S1.5 | 1 | Wave 1 close-out: styling, haptic audit, docs | both | S1.4 |
 | S2.1 | 2 | Phone handlers: task done, snooze, odometer | phone | S1.5 |
 | S2.2 | 2 | Watch: tasks, mark done, snooze | watch | S2.1 |
 | S2.3 | 2 | Watch: odometer and documents | watch | S2.1 |
@@ -99,7 +99,8 @@ the recommended one (bike first, as it is the most used on the wrist). Wave 5 ne
   5. Make a LOG during a ride and finish the ride: the draft is attached to that ride.
 - **PR contents.** `WatchLink.swift`, `Outbox.swift`, `TRACEWatchApp.swift`, device checklist in the PR body.
 
-### S1.3 Complications: next due and quick LOG
+### S1.3 Complications: next due and quick LOG (PARKED)
+- **Parked 2026-12-06 by the owner (decision 108).** Built and kept as a draft PR on `feat/watch-s1-3-complications`; not part of wave 1.
 - **Scope.** The next-due complication (circular, rectangular, corner, inline) built on the shared state
   ladder and the shared `LockLines` words; a quick-LOG complication whose tap opens the watch app on the LOG
   screen (decision 107). Timelines are cut at each state change and reload on every snapshot.
@@ -141,7 +142,7 @@ the recommended one (bike first, as it is the most used on the wrist). Wave 5 ne
   the fonts if the mockup uses them, run a haptic audit against the approved table, and update the documents
   the plan lists: `PRD.md`, `SCOPE.md`, `CLAUDE.md` invariant 1, `ARCHITECTURE.md`, `ROADMAP.md`, `CONTEXT.md`.
 - **Branch.** `feat/watch-s1-5-wave1-closeout`.
-- **Depends on.** S1.3, S1.4.
+- **Depends on.** S1.4.
 - **Exit criteria.** The screens match the mockup; every haptic in the table is heard once on the wrist; the
   documents agree with the code; wave 1 is marked DONE in `ROADMAP.md`.
 - **On-device checklist.** A full walk through: glance, LOG, expense, both complications, airplane-mode round
