@@ -80,6 +80,7 @@ targets:
     sources:
       - TRACEWatch
       - TRACE/Shared/WidgetSnapshot.swift
+      - TRACE/Shared/LockLines.swift
       - TRACE/Shared/WatchProtocol.swift
       - TRACE/Bike/Due.swift
     dependencies:
