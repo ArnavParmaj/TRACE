@@ -42,7 +42,22 @@ final class WatchLink: NSObject, WCSessionDelegate {
             s.tasks = [task("Tyre pressure", last: 12_450), fresh]
             s.rides = [.init(id: UUID(), endedAt: now.addingTimeInterval(-15 * 86_400), km: 40, minutes: 80, topKph: 90)]
         }
+        let args = ProcessInfo.processInfo.arguments
+        s.docs = [.init(id: UUID(), label: "Insurance", expiresOn: now.addingTimeInterval(20 * 86_400)),
+                  .init(id: UUID(), label: "PUC", expiresOn: now.addingTimeInterval(-3 * 86_400)),
+                  .init(id: UUID(), label: "RC", expiresOn: now.addingTimeInterval(900 * 86_400))]
+        if args.contains("-sampleNoBike") { s = WidgetSnapshot() }
+        if args.contains("-sampleNoTasks") { s.tasks = [] }
+        if args.contains("-sampleNoDocs") { s.docs = [] }
         snapshot = s
+        outbox = Outbox(entries: [])
+        let chain = Self.sampleID("Chain lube")
+        if args.contains("-samplePending") { outbox.entries = [OutboxEntry(id: UUID(), kind: .taskDone, at: now, taskID: chain, label: "Chain lube")] }
+        if args.contains("-sampleRefused") {
+            var e = OutboxEntry(id: UUID(), kind: .odometer, at: now, km: 12_000)
+            e.state = .refused
+            outbox.entries = [e]
+        }
     }
 
     // MARK: Entering
@@ -66,6 +81,11 @@ final class WatchLink: NSObject, WCSessionDelegate {
         queue(OutboxEntry(id: UUID(), kind: .snooze, at: .now, taskID: task, label: label))
     }
 
+    @discardableResult
+    func setOdometer(km: Int) -> OutboxEntry {
+        queue(OutboxEntry(id: UUID(), kind: .odometer, at: .now, km: km))
+    }
+
     func retry(_ id: UUID) {
         guard let i = outbox.entries.firstIndex(where: { $0.id == id }) else { return }
         outbox.entries[i].state = .queued
@@ -75,7 +95,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
     }
 
     func discard(_ id: UUID) {
-        outbox.entries.removeAll { $0.id == id && $0.state == .failed }
+        outbox.entries.removeAll { $0.id == id && ($0.state == .failed || $0.state == .refused) }
         outbox.save()
     }
 

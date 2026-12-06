@@ -3,7 +3,7 @@ import Foundation
 /// One thing the rider entered on the watch, kept until the phone says it is saved.
 /// queued: handed to the system. sent: the phone has it. saved: the phone acked it. failed: needs RETRY.
 struct OutboxEntry: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable { case log, expense, taskDone, snooze }
+    enum Kind: String, Codable { case log, expense, taskDone, snooze, odometer }
     enum State: String, Codable { case queued, sent, saved, failed, refused }
 
     let id: UUID
@@ -12,6 +12,7 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
     var category: String?
     var amountMinor: Int?
     var taskID: UUID?
+    var km: Int?
     var label: String?   // what the rider sees in the outbox: the task's name
     var state = State.queued
     var queuedAt = Date.now
@@ -22,6 +23,7 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
         case .expense: .expense(id: id, category: category ?? "other", amountMinor: amountMinor ?? 0, at: at)
         case .taskDone: .taskDone(id: id, taskID: taskID ?? id, odometerKm: nil, at: at)
         case .snooze: .snooze(id: id, taskID: taskID ?? id, days: WatchSnooze.days, at: at)
+        case .odometer: .odometer(id: id, km: km ?? 0, at: at)
         }
     }
 }
@@ -45,6 +47,12 @@ struct Outbox {
     /// Entries not yet saved by the phone.
     var waiting: [OutboxEntry] { entries.filter { $0.state == .queued || $0.state == .sent } }
     var failed: [OutboxEntry] { entries.filter { $0.state == .failed } }
+    var refused: [OutboxEntry] { entries.filter { $0.state == .refused } }
+
+    /// A done or snooze for this task that is still on its way or stuck, so the watch offers nothing twice.
+    func pending(for task: UUID) -> OutboxEntry? {
+        entries.first { $0.taskID == task && ($0.state == .queued || $0.state == .sent || $0.state == .failed) }
+    }
 
     mutating func set(_ id: UUID, _ state: OutboxEntry.State) {
         guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].state != .saved, entries[i].state != .refused else { return }
@@ -70,6 +78,9 @@ struct Outbox {
     /// change the moment the rider confirms. Once the phone saves one, its own snapshot carries the change.
     func applying(to snapshot: WidgetSnapshot, calendar: Calendar = .current) -> WidgetSnapshot {
         var s = snapshot
+        for e in waiting where e.kind == .odometer {
+            if let km = e.km { s.odometerKm = max(s.odometerKm, km) }
+        }
         for e in waiting {
             guard let id = e.taskID, let i = s.tasks.firstIndex(where: { $0.id == id }) else { continue }
             switch e.kind {
