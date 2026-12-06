@@ -285,4 +285,32 @@ private struct Boom: Error {}
         let shown = Outbox(entries: [e]).applying(to: snap)
         #expect(shown.tasks[0].isSnoozed(at: t) && shown.dueLines(at: t).isEmpty)
     }
+
+    @Test func aTaskWithAnEntryOnItsWayOffersNothingTwice() {
+        let id = UUID()
+        var e = OutboxEntry(id: UUID(), kind: .taskDone, at: t); e.taskID = id
+        var o = Outbox(entries: [e])
+        for state in [OutboxEntry.State.queued, .sent, .failed] { o.entries[0].state = state; #expect(o.pending(for: id) != nil) }
+        for state in [OutboxEntry.State.saved, .refused] { o.entries[0].state = state; #expect(o.pending(for: id) == nil) }
+        #expect(Outbox(entries: [e]).pending(for: UUID()) == nil)
+    }
+
+    @Test func theOdometerNeverGoesBelowTheCurrentReading() {
+        #expect(WatchOdometer.adjust(12_460, by: 3, step: 1, floor: 12_460) == (12_463, false))
+        #expect(WatchOdometer.adjust(12_463, by: -10, step: 1, floor: 12_460) == (12_460, true))
+        #expect(WatchOdometer.adjust(12_460, by: -1, step: 100, floor: 12_460) == (12_460, true))
+        #expect(WatchOdometer.adjust(9_999_990, by: 5, step: 10, floor: 0) == (WatchOdometer.maxKm, true))
+        #expect(WatchOdometer.steps == [1, 10, 100])
+        #expect(WatchOdometer.nextStep(after: 100) == 1)
+    }
+
+    @Test func anOdometerEntryBuildsItsMessageAndShowsAtOnce() {
+        var e = OutboxEntry(id: UUID(), kind: .odometer, at: t); e.km = 12_470
+        #expect(e.message == .odometer(id: e.id, km: 12_470, at: t))
+        let snap = WidgetSnapshot(hasBike: true, odometerKm: 12_460)
+        #expect(Outbox(entries: [e]).applying(to: snap).odometerKm == 12_470)
+        e.state = .refused
+        #expect(Outbox(entries: [e]).applying(to: snap).odometerKm == 12_460)
+        #expect(Outbox(entries: [e]).refused.count == 1)
+    }
 }

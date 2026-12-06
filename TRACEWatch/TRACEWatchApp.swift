@@ -17,6 +17,7 @@ enum Route: Hashable {
     case saved(UUID, line: String, title: String = "SAVED")
     case task(UUID)
     case markDone(UUID)
+    case odometer, docs
 }
 
 /// What the rider sees about an entry's journey: sent, queued, saved.
@@ -35,13 +36,16 @@ struct HomeView: View {
     private let link = WatchLink.shared
     @State private var path: [Route] = Self.debugPath()
 
-    /// Debug only: `-openAmount`, `-openTask <label>`, `-openMarkDone <label>` (with `-sampleSnapshot`).
+    /// Debug only: `-openOdometer`, `-openDocs`, `-openOutbox`, `-openAmount`, `-openTask <label>`, `-openMarkDone <label>` (with `-sampleSnapshot`).
     private static func debugPath() -> [Route] {
         let a = ProcessInfo.processInfo.arguments
         if a.contains("-openAmount") { return [.amount] }
         if let i = a.firstIndex(of: "-openTask"), i + 1 < a.count { return [.glance, .task(WatchLink.sampleID(a[i + 1]))] }
         if let i = a.firstIndex(of: "-openMarkDone"), i + 1 < a.count { return [.glance, .task(WatchLink.sampleID(a[i + 1])), .markDone(WatchLink.sampleID(a[i + 1]))] }
         if a.contains("-openGlance") { return [.glance] }
+        if a.contains("-openOdometer") { return [.glance, .odometer] }
+        if a.contains("-openDocs") { return [.glance, .docs] }
+        if a.contains("-openOutbox") { return [.outbox] }
         return []
     }
 
@@ -65,6 +69,8 @@ struct HomeView: View {
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .glance: GlanceView(snapshot: link.display)
+                case .odometer: OdometerView(snapshot: link.display) { entry, line in path = [.saved(entry.id, line: line)] }
+                case .docs: DocsView(snapshot: link.display)
                 case .task(let id): TaskView(id: id, snapshot: link.display) { entry, title, line in path = [.saved(entry.id, line: line, title: title)] }
                 case .markDone(let id): MarkDoneView(id: id, snapshot: link.display) { entry, line in path = [.saved(entry.id, line: line, title: "DONE")] }
                 case .outbox: OutboxView()
@@ -83,7 +89,9 @@ struct HomeView: View {
     /// Anything still waiting or failed, as a quiet line.
     @ViewBuilder private var footer: some View {
         let o = link.outbox
-        if !o.failed.isEmpty {
+        if !o.refused.isEmpty {
+            NavigationLink(value: Route.outbox) { Text("\(o.refused.count) REFUSED BY PHONE").font(.oswald(13, .semibold)).tracking(1).foregroundStyle(Color.alarmInk) }.buttonStyle(.plain)
+        } else if !o.failed.isEmpty {
             NavigationLink(value: Route.outbox) { Text("\(o.failed.count) FAILED · RETRY").font(.oswald(13, .semibold)).tracking(1).foregroundStyle(Color.alarmInk) }.buttonStyle(.plain)
         } else if !o.waiting.isEmpty {
             NavigationLink(value: Route.outbox) { Text("\(o.waiting.count) WAITING FOR PHONE").font(.oswald(13, .semibold)).tracking(1).foregroundStyle(Color.inkMuted) }.buttonStyle(.plain)
@@ -140,10 +148,9 @@ struct GlanceView: View {
         let now = Date.now
         // Every task, even one with no history or one snoozed: the rider must be able to open it.
         let tasks = sortedTasks(now)
-        let docs = snapshot.dueLines(at: now).filter { $0.taskID == nil }
         ScrollView {
             VStack(spacing: 6) {
-                if tasks.isEmpty && docs.isEmpty { Text(snapshot.hasBike ? "NO TASKS" : "OPEN TRACE ON PHONE").caption().padding(.top, 20) }
+                if tasks.isEmpty { Text(snapshot.hasBike ? "NO TASKS · ADD IN TRACE" : "OPEN TRACE ON PHONE").caption().padding(.top, 20) }
                 ForEach(Array(tasks.enumerated()), id: \.offset) { _, row in
                     let t = row.task, st = row.status
                     NavigationLink(value: Route.task(t.id!)) {
@@ -151,10 +158,9 @@ struct GlanceView: View {
                                 valueColor: .ink, alarm: st.urgency == .overdue && !t.isSnoozed(at: now))
                     }.buttonStyle(PressStyle())
                 }
-                ForEach(Array(docs.enumerated()), id: \.offset) { _, l in
-                    let tint: Color = l.urgency == .overdue ? .alarmInk : l.urgency == .soon ? .accent : .inkDim
-                    RowCell(title: l.label, detail: l.urgency == .overdue ? "OVERDUE" : l.urgency == .soon ? "DUE SOON" : "OK",
-                            value: l.amount == 0 ? "TODAY" : "\(l.amount) \(l.unit)", valueColor: tint, alarm: l.urgency == .overdue)
+                if snapshot.hasBike {
+                    NavigationLink(value: Route.odometer) { RowCell(title: "ODOMETER", detail: "\(snapshot.odometerKm.formatted()) KM") }.buttonStyle(PressStyle())
+                    NavigationLink(value: Route.docs) { RowCell(title: "DOCUMENTS", detail: snapshot.docs.isEmpty ? "NONE YET" : "\(snapshot.docs.count)") }.buttonStyle(PressStyle())
                 }
             }.padding(.horizontal, 4)
         }
@@ -172,8 +178,10 @@ struct TaskView: View {
     let id: UUID
     let snapshot: WidgetSnapshot
     let sent: (OutboxEntry, String, String) -> Void
+    private let link = WatchLink.shared
     var body: some View {
         let now = Date.now
+        let pending = link.outbox.pending(for: id)
         let task = snapshot.tasks.first { $0.id == id }
         let st = task.map { snapshot.status(of: $0, at: now) }
         let canSnooze = (st.map { $0.urgency <= .soon } ?? false) && !(task?.isSnoozed(at: now) ?? false)
@@ -182,8 +190,13 @@ struct TaskView: View {
                 if let task, let st {
                     Text(task.label.uppercased()).font(.oswald(20, .bold)).tracking(1).foregroundStyle(Color.ink).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
                     Text(task.isSnoozed(at: now) ? "SNOOZED" : st.text).caption().foregroundStyle(st.urgency == .overdue ? Color.alarmInk : Color.inkMuted)
+                    if let pending {   // already sent: nothing to press twice
+                        Text(pending.kind == .snooze ? "SNOOZE" : "DONE").font(.oswald(22, .bold)).tracking(2).foregroundStyle(Color.ink).padding(.top, 8)
+                        Text(status(pending, phoneNear: link.phoneNear)).caption().multilineTextAlignment(.center)
+                    } else {
                     NavigationLink(value: Route.markDone(id)) { Pill(text: "MARK DONE", size: 18) }.buttonStyle(PressStyle())
-                    if canSnooze {
+                    }
+                    if canSnooze && pending == nil {
                         Button { sent(WatchLink.shared.snooze(task: id, label: task.label), "SNOOZED", "\(task.label.uppercased()) · \(WatchSnooze.days) DAYS") } label: { Pill(text: "SNOOZE \(WatchSnooze.days) DAYS", kind: .secondary, size: 15) }
                             .buttonStyle(PressStyle(haptic: false))
                     }
@@ -217,7 +230,7 @@ struct MarkDoneView: View {
         .focusable()
         .digitalCrownRotation($crown, from: 0, through: 10, by: 1, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
         .onChange(of: crown) { _, v in
-            guard v >= 10, !fired, let task else { return }
+            guard v >= 10, !fired, WatchLink.shared.outbox.pending(for: id) == nil, let task else { return }
             fired = true
             sent(WatchLink.shared.markDone(task: id, label: task.label), "\(task.label.uppercased()) · \(snapshot.odometerKm.formatted()) KM")
         }
@@ -331,10 +344,14 @@ struct OutboxView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 6) {
+                if link.outbox.entries.allSatisfy({ $0.state == .saved }) { Text("NOTHING WAITING").caption().padding(.top, 20) }
                 ForEach(link.outbox.entries.filter { $0.state != .saved }) { e in
                     VStack(spacing: 6) {
                         RowCell(title: outboxTitle(e),
-                                detail: e.state.rawValue.uppercased(), alarm: e.state == .failed)
+                                detail: e.state == .refused && e.kind == .odometer ? "REFUSED · TOO LOW" : e.state.rawValue.uppercased(), alarm: e.state == .failed || e.state == .refused)
+                        if e.state == .refused {
+                            Button { Haptic.confirmDelete(); link.discard(e.id) } label: { Pill(text: "DISCARD", kind: .secondary, size: 16) }.buttonStyle(PressStyle(haptic: false))
+                        }
                         if e.state == .failed {
                             Button { link.retry(e.id) } label: { Pill(text: "RETRY", size: 16) }.buttonStyle(PressStyle())
                             Button { Haptic.confirmDelete(); link.discard(e.id) } label: { Pill(text: "DISCARD", kind: .secondary, size: 16) }.buttonStyle(PressStyle(haptic: false))
@@ -353,5 +370,70 @@ private func outboxTitle(_ e: OutboxEntry) -> String {
     case .expense: "₹\(((e.amountMinor ?? 0) / 100).formatted()) \((e.category ?? "").uppercased())"
     case .taskDone: "DONE · \(e.label ?? "TASK")"
     case .snooze: "SNOOZE · \(e.label ?? "TASK")"
+    case .odometer: "ODOMETER"
+    }
+}
+
+/// Odometer entry: the crown moves it up from the current reading, tapping the number cycles the step 1, 10, 100.
+struct OdometerView: View {
+    let snapshot: WidgetSnapshot
+    let sent: (OutboxEntry, String) -> Void
+    @State private var km: Int?
+    @State private var step = 1
+    @State private var crown = 0.0
+    @State private var lastWhole = 0
+
+    var body: some View {
+        if !snapshot.hasBike {
+            Text("OPEN TRACE ON PHONE").caption().multilineTextAlignment(.center).navigationTitle("ODOMETER").navigationBarTitleDisplayMode(.inline)
+        } else {
+            let floor = snapshot.odometerKm, value = km ?? floor
+            VStack(spacing: 4) {
+                Button { step = WatchOdometer.nextStep(after: step); Haptic.press() } label: {
+                    Text(value.formatted()).font(.oswald(value >= 1_000_000 ? 30 : 40, .bold)).monospacedDigit().foregroundStyle(Color.ink)
+                        .lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: .infinity, minHeight: 70)
+                }
+                .buttonStyle(.plain).focusable()
+                .digitalCrownRotation($crown, from: 0, through: 100, by: 1, sensitivity: .low, isContinuous: true, isHapticFeedbackEnabled: true)
+                .accessibilityLabel("Odometer \(value) kilometres, step \(step). Tap to change the step.")
+                Text("KM · STEP \(step) · TAP NUMBER").caption()
+                Button {
+                    sent(WatchLink.shared.setOdometer(km: value), "\(value.formatted()) KM")
+                } label: { Pill(text: "SAVE", kind: value == floor ? .secondary : .primary, size: 20) }
+                    .buttonStyle(PressStyle()).disabled(value == floor)
+                if value == floor { Text("TURN UP FROM \(floor.formatted())").caption() }
+            }
+            .padding(.horizontal, 4)
+            .onChange(of: crown) { _, new in
+                let whole = Int(new.rounded(.down))
+                var d = whole - lastWhole
+                lastWhole = whole
+                if d > 50 { d -= 100 } else if d < -50 { d += 100 }
+                guard d != 0 else { return }
+                let r = WatchOdometer.adjust(km ?? floor, by: d, step: step, floor: floor)
+                km = r.value
+                if r.hitLimit { d > 0 ? Haptic.limitUp() : Haptic.limitDown() }
+            }
+            .navigationTitle("ODOMETER").navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+/// Read-only: each document with the same expiry words as the phone.
+struct DocsView: View {
+    let snapshot: WidgetSnapshot
+    var body: some View {
+        let now = Date.now
+        let docs = snapshot.docs.sorted { $0.expiresOn < $1.expiresOn }
+        ScrollView {
+            VStack(spacing: 6) {
+                if docs.isEmpty { Text("NO DOCUMENTS · ADD IN TRACE").caption().multilineTextAlignment(.center).padding(.top, 20) }
+                ForEach(Array(docs.enumerated()), id: \.offset) { _, d in
+                    let st = Due.document(expiresOn: d.expiresOn, now: now)
+                    RowCell(title: d.label.uppercased(), detail: st.text, alarm: st.urgency == .overdue)
+                }
+            }.padding(.horizontal, 4)
+        }
+        .navigationTitle("DOCUMENTS").navigationBarTitleDisplayMode(.inline)
     }
 }

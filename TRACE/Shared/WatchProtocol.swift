@@ -65,6 +65,21 @@ enum WatchContext {
 /// Snooze lengths the watch may ask for. The phone's own button is 7 days.
 enum WatchSnooze { static let days = 7 }
 
+/// Odometer entry on the watch: the crown moves it up from the current reading, never below it.
+enum WatchOdometer {
+    static let maxKm = 9_999_999
+    static let steps = [1, 10, 100]
+    static func nextStep(after step: Int) -> Int { steps[((steps.firstIndex(of: step) ?? -1) + 1) % steps.count] }
+
+    /// Moves `km` by `detents` clicks of `step`, held between `floor` (the current reading) and the cap.
+    /// `hitLimit` is true when cut short, so the watch can play the limit haptic.
+    static func adjust(_ km: Int, by detents: Int, step: Int, floor: Int) -> (value: Int, hitLimit: Bool) {
+        let want = km + detents * step
+        let value = max(floor, min(want, maxKm))
+        return (value, value != want)
+    }
+}
+
 /// Amount entry on the watch: presets, the crown's range and the categories. Money is `Int` paise (invariant 2).
 enum WatchAmount {
     static let presets = [100, 200, 500, 1000]
