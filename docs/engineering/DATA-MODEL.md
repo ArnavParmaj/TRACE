@@ -58,7 +58,7 @@ dwell is not stored as a stop.
 of `Ride.distanceM` started since the reset, computed, never stored (same reason as
 invariant 6: a stored total goes stale when a ride is edited or deleted).
 
-### Expense   (**localOnly — permanent**)
+### Expense   (**localOnly; owner-only, decision 103**)
 `occurredAt`, `amountMinor: Int` (paise — **never Double for money**),
 `currencyCode: String`, `category: ExpenseCategory` (fuel, food, parts, parking, other;
 decision 37), `note?`,
