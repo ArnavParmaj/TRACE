@@ -110,8 +110,13 @@ struct DueRing: View {
             VStack(spacing: 1) {
                 Text(over ? "−\(l.big)" : l.big).font(.oswald(l.big.count > 4 ? 28 : 38, .bold)).monospacedDigit()
                     .foregroundStyle(over ? Color.alarmInk : Color.ink).lineLimit(1).minimumScaleFactor(0.5)
-                Text(over ? "OVERDUE" : l.unit.isEmpty ? l.kicker : "\(l.unit) TO").caption()
-                Text(l.title).font(.condensed(11, .bold)).tracking(1).foregroundStyle(Color.inkDim).lineLimit(1).minimumScaleFactor(0.6)
+                if line != nil {
+                    Text(over ? "OVERDUE" : l.unit.isEmpty ? l.kicker : "\(l.unit) TO").caption()
+                    Text(l.title).font(.condensed(11, .bold)).tracking(1).foregroundStyle(Color.inkDim).lineLimit(1).minimumScaleFactor(0.6)
+                } else {   // riding, logs to finish, recap, parked: the unit, then what it is
+                    if !l.unit.isEmpty { Text(l.unit).caption() }
+                    Text(l.kicker).font(.condensed(11, .bold)).tracking(1).foregroundStyle(Color.inkDim).lineLimit(1).minimumScaleFactor(0.6)
+                }
             }.padding(.horizontal, 14)
             }
         }
@@ -122,16 +127,34 @@ struct DueRing: View {
 
 struct GlanceView: View {
     let snapshot: WidgetSnapshot
+
+    struct Row { let task: WidgetSnapshot.Task; let status: DueStatus }
+    private func sortedTasks(_ now: Date) -> [Row] {
+        let rows = snapshot.tasks.map { Row(task: $0, status: snapshot.status(of: $0, at: now)) }
+        return rows.sorted { a, b in
+            if a.status.urgency != b.status.urgency { return a.status.urgency < b.status.urgency }
+            return a.task.label < b.task.label
+        }
+    }
     var body: some View {
-        let lines = snapshot.dueLines(at: .now)
+        let now = Date.now
+        // Every task, even one with no history or one snoozed: the rider must be able to open it.
+        let tasks = sortedTasks(now)
+        let docs = snapshot.dueLines(at: now).filter { $0.taskID == nil }
         ScrollView {
             VStack(spacing: 6) {
-                if lines.isEmpty { Text(snapshot.hasBike ? "ALL CLEAR" : "OPEN TRACE ON PHONE").caption().padding(.top, 20) }
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                if tasks.isEmpty && docs.isEmpty { Text(snapshot.hasBike ? "NO TASKS" : "OPEN TRACE ON PHONE").caption().padding(.top, 20) }
+                ForEach(Array(tasks.enumerated()), id: \.offset) { _, row in
+                    let t = row.task, st = row.status
+                    NavigationLink(value: Route.task(t.id!)) {
+                        RowCell(title: t.label.uppercased(), detail: t.isSnoozed(at: now) ? "SNOOZED" : st.text,
+                                valueColor: .ink, alarm: st.urgency == .overdue && !t.isSnoozed(at: now))
+                    }.buttonStyle(PressStyle())
+                }
+                ForEach(Array(docs.enumerated()), id: \.offset) { _, l in
                     let tint: Color = l.urgency == .overdue ? .alarmInk : l.urgency == .soon ? .accent : .inkDim
-                    let row = RowCell(title: l.label, detail: l.urgency == .overdue ? "OVERDUE" : l.urgency == .soon ? "DUE SOON" : "OK",
+                    RowCell(title: l.label, detail: l.urgency == .overdue ? "OVERDUE" : l.urgency == .soon ? "DUE SOON" : "OK",
                             value: l.amount == 0 ? "TODAY" : "\(l.amount) \(l.unit)", valueColor: tint, alarm: l.urgency == .overdue)
-                    if let id = l.taskID { NavigationLink(value: Route.task(id)) { row }.buttonStyle(PressStyle()) } else { row }
                 }
             }.padding(.horizontal, 4)
         }
@@ -150,17 +173,18 @@ struct TaskView: View {
     let snapshot: WidgetSnapshot
     let sent: (OutboxEntry, String, String) -> Void
     var body: some View {
-        let line = snapshot.dueLines(at: .now).first { $0.taskID == id }
-        let canSnooze = line.map { $0.urgency <= .soon } ?? false
+        let now = Date.now
+        let task = snapshot.tasks.first { $0.id == id }
+        let st = task.map { snapshot.status(of: $0, at: now) }
+        let canSnooze = (st.map { $0.urgency <= .soon } ?? false) && !(task?.isSnoozed(at: now) ?? false)
         ScrollView {
             VStack(spacing: 6) {
-                if let line {
-                    Text(line.label).font(.oswald(20, .bold)).tracking(1).foregroundStyle(Color.ink).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
-                    Text(line.urgency == .overdue ? "OVERDUE BY \(line.amount) \(line.unit)" : line.urgency == .soon ? "DUE IN \(line.amount) \(line.unit)" : "OK · \(line.amount) \(line.unit) LEFT")
-                        .caption().foregroundStyle(line.urgency == .overdue ? Color.alarmInk : Color.inkMuted)
+                if let task, let st {
+                    Text(task.label.uppercased()).font(.oswald(20, .bold)).tracking(1).foregroundStyle(Color.ink).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+                    Text(task.isSnoozed(at: now) ? "SNOOZED" : st.text).caption().foregroundStyle(st.urgency == .overdue ? Color.alarmInk : Color.inkMuted)
                     NavigationLink(value: Route.markDone(id)) { Pill(text: "MARK DONE", size: 18) }.buttonStyle(PressStyle())
                     if canSnooze {
-                        Button { sent(WatchLink.shared.snooze(task: id, label: line.label), "SNOOZED", "\(line.label) · \(WatchSnooze.days) DAYS") } label: { Pill(text: "SNOOZE \(WatchSnooze.days) DAYS", kind: .secondary, size: 15) }
+                        Button { sent(WatchLink.shared.snooze(task: id, label: task.label), "SNOOZED", "\(task.label.uppercased()) · \(WatchSnooze.days) DAYS") } label: { Pill(text: "SNOOZE \(WatchSnooze.days) DAYS", kind: .secondary, size: 15) }
                             .buttonStyle(PressStyle(haptic: false))
                     }
                 } else {
@@ -180,12 +204,12 @@ struct MarkDoneView: View {
     @State private var crown = 0.0
     @State private var fired = false
     var body: some View {
-        let line = snapshot.dueLines(at: .now).first { $0.taskID == id }
+        let task = snapshot.tasks.first { $0.id == id }
         ZStack {
             GaugeRing(value: crown / 10, color: .accent, width: 6)
             VStack(spacing: 2) {
                 Text(crown >= 10 ? "DONE?" : "TURN CROWN").font(.oswald(crown >= 10 ? 30 : 20, .bold)).tracking(1).foregroundStyle(Color.ink)
-                Text(line?.label ?? "").caption().lineLimit(1)
+                Text(task?.label.uppercased() ?? "").caption().lineLimit(1)
                 Text("AT \(snapshot.odometerKm.formatted()) KM").caption()
             }.padding(.horizontal, 14)
         }
@@ -193,9 +217,9 @@ struct MarkDoneView: View {
         .focusable()
         .digitalCrownRotation($crown, from: 0, through: 10, by: 1, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
         .onChange(of: crown) { _, v in
-            guard v >= 10, !fired, let line else { return }
+            guard v >= 10, !fired, let task else { return }
             fired = true
-            sent(WatchLink.shared.markDone(task: id, label: line.label), "\(line.label) · \(snapshot.odometerKm.formatted()) KM")
+            sent(WatchLink.shared.markDone(task: id, label: task.label), "\(task.label.uppercased()) · \(snapshot.odometerKm.formatted()) KM")
         }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
     }

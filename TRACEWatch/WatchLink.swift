@@ -22,14 +22,25 @@ final class WatchLink: NSObject, WCSessionDelegate {
     }
 
     /// Debug only (`-sampleSnapshot`): three tasks, so the screens can be checked in the simulator without a phone.
-    static func sampleID(_ label: String) -> UUID { UUID(uuid: (UInt8(label.utf8.count), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)) }
+    static func sampleID(_ label: String) -> UUID {
+        var b = [UInt8](repeating: 0, count: 16)
+        for (i, c) in label.utf8.enumerated() { b[i % 16] = b[i % 16] &+ c &* UInt8(truncatingIfNeeded: i + 1) }
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
 
     func useSampleSnapshot() {
         let now = Date.now
         func task(_ label: String, last: Int) -> WidgetSnapshot.Task {
             .init(id: Self.sampleID(label), label: label, lastDoneOdoKm: last, lastDoneAt: now, intervalKm: 500)
         }
-        snapshot = WidgetSnapshot(hasBike: true, odometerKm: 12_460, tasks: [task("Chain lube", last: 11_900), task("Oil change", last: 12_100), task("Tyre pressure", last: 12_450)])
+        var fresh = WidgetSnapshot.Task(id: Self.sampleID("Brake pads"), label: "Brake pads", intervalKm: 5_000)   // no history yet
+        fresh.lastDoneOdoKm = nil
+        var s = WidgetSnapshot(hasBike: true, odometerKm: 12_460, tasks: [task("Chain lube", last: 11_900), task("Oil change", last: 12_100), task("Tyre pressure", last: 12_450), fresh])
+        if ProcessInfo.processInfo.arguments.contains("-sampleParked") {   // nothing due: the ring shows days since the last ride
+            s.tasks = [task("Tyre pressure", last: 12_450), fresh]
+            s.rides = [.init(id: UUID(), endedAt: now.addingTimeInterval(-15 * 86_400), km: 40, minutes: 80, topKph: 90)]
+        }
+        snapshot = s
     }
 
     // MARK: Entering
