@@ -49,6 +49,7 @@ enum WidgetFeed {
         guard new != old else { return }
         new.save()
         WidgetCenter.shared.reloadAllTimelines()
+        PhoneLink.shared.push(new)
     }
 
     private static func lite(_ ride: Ride) -> WidgetSnapshot.RideLite {

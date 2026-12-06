@@ -15,6 +15,7 @@ struct TRACEApp: App {
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-restoreFrom"), i + 1 < args.count { DebugSeed.restore(from: args[i + 1]) }   // simulator tests only
         let store = Store.shared
+        PhoneLink.shared.start()
         container = store
         if ProcessInfo.processInfo.arguments.contains("-seedLongRide") {
             DebugSeed.longRide(context: store.mainContext, user: LocalStubUser.load())   // simulator timing test only
