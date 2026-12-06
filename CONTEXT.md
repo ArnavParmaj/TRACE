@@ -84,7 +84,7 @@ devices (the watch) are allowed.
 
 ## Where things stand
 
-**Latest (2026-12-06), Apple Watch build started.** Staged per `docs/product/WATCH-ROADMAP.md`. S1.0 (targets, signing, phone link, snapshot to the watch) is merged; the watch shows the next-due line only. S1.1 (durable inbox with ack, log matched to its ride by tap time) is merged. S1.2 (watch home with LOG, outbox and haptics) is in review. The free account signs and installs the watch app and its widget extension (4 App IDs).
+**Latest (2026-12-06), Apple Watch build started.** Staged per `docs/product/WATCH-ROADMAP.md`. S1.0 (targets, signing, phone link, snapshot to the watch) is merged; the watch shows the next-due line only. S1.1 (durable inbox with ack, log matched to its ride by tap time) is merged. S1.2 (watch home with LOG, outbox and haptics) is merged. S1.3 (next-due and quick-LOG complications) is in review. The free account signs and installs the watch app and its widget extension (4 App IDs).
 
 **Latest (2026-12-06), Apple Watch planned, not built.** The owner chose a dependent companion (phone stays the only recorder, no watch GPS, optional mirroring set in Settings), four waves, owner-only money, and to skip the dogfood. Plan: `docs/product/WATCH-PLAN.md` (decisions 102-104). Nothing is built.
 

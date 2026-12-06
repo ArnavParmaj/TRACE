@@ -106,6 +106,7 @@ targets:
     sources:
       - TRACEWatchWidgets
       - TRACE/Shared/WidgetSnapshot.swift
+      - TRACE/Shared/LockLines.swift
       - TRACE/Bike/Due.swift
     settings:
       base:
