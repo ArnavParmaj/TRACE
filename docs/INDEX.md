@@ -9,6 +9,8 @@ asking a question it already answers.
 - `product/ROADMAP.md` — milestones M0–M8 to v1, then v1.5/v2/v3, each with exit gates.
 - `product/WATCH-PLAN.md` — proposed Apple Watch companion: decisions taken, architecture,
   four waves, risks and the docs that change if it is accepted. Not yet approved.
+- `product/WATCH-DESIGN.md` — technical design of the watch waves 1 to 5: message catalogue,
+  state machines, haptics, conflict rules, tests, and the answers to the open questions.
 - `product/WATCH-ROADMAP.md` — the watch build split into 19 stages across five waves: branch,
   dependencies, exit criteria, on-device checklist and PR contents for each.
 - `product/SCREENS.md` — navigation map, every v1 screen, its layout and states, key flows,
