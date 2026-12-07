@@ -109,7 +109,7 @@ private struct ExpenseForm: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            RevealScroll(target: noteFocused ? ScrollTarget("note", system: true) : keypadOpen ? ScrollTarget(field) : nil) {
+            RevealScroll(target: noteFocused ? ScrollTarget("note") : keypadOpen ? ScrollTarget(field) : nil) {
                 VStack(alignment: .leading, spacing: 14) {
                     if let category { form(category) } else { grid }
                     if let error {

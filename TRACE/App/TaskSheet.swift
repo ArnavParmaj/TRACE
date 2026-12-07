@@ -68,6 +68,7 @@ struct TaskSheet: View {
             }
             .padding(20)
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in pad = nil } // system keyboard and glove keypad never stack
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if pad != nil { keypadPanel } else { SaveBar(isNew ? "SAVE TASK" : "SAVE CHANGES", enabled: canSave, action: save) }
         }

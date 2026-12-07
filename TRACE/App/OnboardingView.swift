@@ -31,7 +31,8 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            RevealScroll {
+            // Step 2: the keypad would sit under the bottom bar, so lift the reading and the keypad into view.
+            RevealScroll(target: step == 2 ? ScrollTarget("odo", anchor: .top) : nil) {
                 VStack(alignment: .leading, spacing: 14) {
                     switch step {
                     case 1: bikeStep
@@ -104,6 +105,7 @@ struct OnboardingView: View {
         }
         .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
         .overlay(alignment: .top) { Rectangle().fill(Color.surfaceRule).frame(height: 1) }
+        .hiddenWhileKeyboardUp()
     }
 
     // MARK: Steps
@@ -124,6 +126,7 @@ struct OnboardingView: View {
             .font(.oswald(56, .bold, relativeTo: .largeTitle)).monospacedDigit()
             .foregroundStyle(odo.isEmpty ? Color.inkFaint : Color.ink).lineLimit(1).minimumScaleFactor(0.6)
             .accessibilityLabel(odo.isEmpty ? "No reading yet" : "\(odo) kilometres")
+            .id("odo")
         KeypadGrid { odo = Keypad.apply($0, to: odo, decimals: 0, maxWhole: 7) }
     }
 
