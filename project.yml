@@ -16,6 +16,8 @@ targets:
     dependencies:
       - target: TRACEWidgets
         embed: true
+      - target: TRACEWatch
+        embed: true
     scheme:
       testTargets: [TRACETests, TRACEUITests]
     settings:
@@ -70,6 +72,61 @@ targets:
         UIAppFonts: [Oswald.ttf, RobotoCondensed.ttf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  TRACEWatch:
+    # Spike: hello-world watch app, no features.
+    type: application
+    platform: watchOS
+    deploymentTarget: "11.0"
+    sources:
+      - TRACEWatch
+      - TRACE/Shared/WidgetSnapshot.swift
+      - TRACE/Shared/LockLines.swift
+      - TRACE/Shared/WatchProtocol.swift
+      - TRACE/Shared/WatchOutbox.swift
+      - TRACE/Shared/WatchPayloads.swift
+      - TRACE/Support/MoneyFormat.swift
+      - TRACE/Bike/Due.swift
+      - TRACE/Design/Tokens.swift
+      - TRACE/Design/Fonts
+    dependencies:
+      - target: TRACEWatchWidgets
+        embed: true
+    scheme:
+      testTargets: [TRACEWatchUITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.arnavparmaj.trace.watchkitapp
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: TRACE
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.arnavparmaj.trace
+        SKIP_INSTALL: YES
+    entitlements:
+      path: TRACEWatch/TRACEWatch.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.arnavparmaj.trace]
+  TRACEWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "11.0"
+    sources:
+      - TRACEWatchWidgets
+      - TRACE/Shared/WidgetSnapshot.swift
+      - TRACE/Bike/Due.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.arnavparmaj.trace.watchkitapp.widgets
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+    entitlements:
+      path: TRACEWatchWidgets/TRACEWatchWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.arnavparmaj.trace]
+    info:
+      path: TRACEWatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: TRACE
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   TRACETests:
     type: bundle.unit-test
     platform: iOS
@@ -91,3 +148,16 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.arnavparmaj.trace.uitests
+  TRACEWatchUITests:
+    # Wave 3: taps, holds and double taps on the watch screens, with the debug sample data.
+    type: bundle.ui-testing
+    platform: watchOS
+    deploymentTarget: "11.0"
+    sources: [TRACEWatchUITests]
+    dependencies:
+      - target: TRACEWatch
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.arnavparmaj.trace.watchkitapp.uitests
+        TEST_TARGET_NAME: TRACEWatch
