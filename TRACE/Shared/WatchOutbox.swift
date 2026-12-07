@@ -3,7 +3,7 @@ import Foundation
 /// One thing the rider entered on the watch, kept until the phone says it is saved.
 /// queued: handed to the system. sent: the phone has it. saved: the phone acked it. failed: needs RETRY.
 struct OutboxEntry: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable { case log, expense, taskDone, snooze, odometer }
+    enum Kind: String, Codable { case log, expense, taskDone, snooze, odometer, expenseEdit, expenseDelete }
     enum State: String, Codable { case queued, sent, saved, failed, refused }
 
     let id: UUID
@@ -13,6 +13,8 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
     var amountMinor: Int?
     var taskID: UUID?
     var km: Int?
+    /// The expense an edit or delete is for.
+    var target: UUID?
     var label: String?   // what the rider sees in the outbox: the task's name
     var state = State.queued
     var queuedAt = Date.now
@@ -24,6 +26,8 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
         case .taskDone: .taskDone(id: id, taskID: taskID ?? id, odometerKm: nil, at: at)
         case .snooze: .snooze(id: id, taskID: taskID ?? id, days: WatchSnooze.days, at: at)
         case .odometer: .odometer(id: id, km: km ?? 0, at: at)
+        case .expenseEdit: .expenseEdit(id: id, target: target ?? id, amountMinor: amountMinor, category: category, at: at)
+        case .expenseDelete: .expenseDelete(id: id, target: target ?? id, at: at)
         }
     }
 }
@@ -54,6 +58,16 @@ struct Outbox {
         entries.first { $0.taskID == task && ($0.state == .queued || $0.state == .sent || $0.state == .failed) }
     }
 
+    /// An add, edit or delete of this expense still on its way or stuck, so the watch offers nothing twice.
+    func pending(expense id: UUID) -> OutboxEntry? {
+        entries.first { e in
+            e.target == id && (e.kind == .expenseEdit || e.kind == .expenseDelete) && (e.state == .queued || e.state == .sent || e.state == .failed)
+        }
+    }
+
+    /// Edits the phone refused because it changed the expense first: shown once as CHANGED ON PHONE.
+    var changedOnPhone: [OutboxEntry] { entries.filter { $0.kind == .expenseEdit && $0.state == .refused } }
+
     mutating func set(_ id: UUID, _ state: OutboxEntry.State) {
         guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].state != .saved, entries[i].state != .refused else { return }
         entries[i].state = state
@@ -72,6 +86,37 @@ struct Outbox {
             let drop = Set(saved.dropLast(Self.keepSaved).map(\.id))
             entries.removeAll { drop.contains($0.id) }
         }
+    }
+
+    /// The ledger with adds, edits and deletes still on their way already applied, as `applying(to:)` does for tasks.
+    /// The week total moves with them. Once the phone saves an entry, its own ledger carries the change.
+    func applying(to ledger: WatchLedger?, now: Date = .now) -> WatchLedger? {
+        let mine = waiting.filter { $0.kind == .expense || $0.kind == .expenseEdit || $0.kind == .expenseDelete }
+        guard !mine.isEmpty else { return ledger }
+        var l = ledger ?? WatchLedger()
+        let week = Calendar(identifier: .iso8601).dateInterval(of: .weekOfYear, for: now)
+        func inWeek(_ d: Date) -> Bool { week?.contains(d) ?? false }
+        for e in mine.sorted(by: { $0.at < $1.at }) {
+            switch e.kind {
+            case .expense where !l.entries.contains { $0.id == e.id }:
+                let entry = WatchLedger.Entry(id: e.id, at: e.at, category: e.category ?? "other", amountMinor: e.amountMinor ?? 0, fuel: false, updatedAt: e.at)
+                l.entries.insert(entry, at: l.entries.firstIndex { $0.at < entry.at } ?? l.entries.endIndex)
+                if inWeek(e.at) { l.weekMinor += entry.amountMinor }
+            case .expenseEdit:
+                guard let i = l.entries.firstIndex(where: { $0.id == e.target }) else { continue }
+                if let a = e.amountMinor {
+                    if inWeek(l.entries[i].at) { l.weekMinor += a - l.entries[i].amountMinor }
+                    l.entries[i].amountMinor = a
+                }
+                if let c = e.category, !l.entries[i].fuel { l.entries[i].category = c }
+            case .expenseDelete:
+                guard let i = l.entries.firstIndex(where: { $0.id == e.target }) else { continue }
+                if inWeek(l.entries[i].at) { l.weekMinor -= l.entries[i].amountMinor }
+                l.entries.remove(at: i)
+            default: break
+            }
+        }
+        return l
     }
 
     /// The snapshot with entries still on their way to the phone already applied, so the ring and the list

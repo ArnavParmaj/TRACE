@@ -21,6 +21,8 @@ final class WatchLink: NSObject, WCSessionDelegate {
     static let keepDetails = 10
     /// What the screens show: the phone's snapshot plus what the rider just confirmed (see `Outbox.applying`).
     var display: WidgetSnapshot { outbox.applying(to: snapshot) }
+    /// The phone's ledger with the rider's own adds, edits and deletes already in it.
+    var ledgerDisplay: WatchLedger? { outbox.applying(to: ledger) }
 
     private override init() { super.init() }
 
@@ -66,9 +68,22 @@ final class WatchLink: NSObject, WCSessionDelegate {
         if args.contains("-sampleNoDocs") { s.docs = [] }
         snapshot = s
         useSampleRides(args)
+        useSampleLedger(args)
         outbox = Outbox(entries: [])
         let chain = Self.sampleID("Chain lube")
         if args.contains("-samplePending") { outbox.entries = [OutboxEntry(id: UUID(), kind: .taskDone, at: now, taskID: chain, label: "Chain lube")] }
+        if args.contains("-sampleChanged") {   // the phone refused an edit to the first expense
+            var e = OutboxEntry(id: UUID(), kind: .expenseEdit, at: now, amountMinor: 20_000)
+            e.target = Self.sampleID("expense0"); e.state = .refused
+            outbox.entries = [e]
+        }
+        if args.contains("-sampleEditQueued") {   // an edit to the first expense and a delete of the third, still on their way
+            var e = OutboxEntry(id: UUID(), kind: .expenseEdit, at: now, amountMinor: 30_000)
+            e.target = Self.sampleID("expense0")
+            var d = OutboxEntry(id: UUID(), kind: .expenseDelete, at: now)
+            d.target = Self.sampleID("expense2")
+            outbox.entries = [e, d, OutboxEntry(id: UUID(), kind: .expense, at: now, category: "food", amountMinor: 7_500)]
+        }
         if args.contains("-sampleRefused") {
             var e = OutboxEntry(id: UUID(), kind: .odometer, at: now, km: 12_000)
             e.state = .refused
@@ -80,6 +95,19 @@ final class WatchLink: NSObject, WCSessionDelegate {
     private func useSampleRides(_ args: [String]) {
         rides = args.contains("-sampleNoRides") ? nil : WatchRides(items: args.contains("-sampleRidesEmpty") ? [] : Self.sampleRides())
         details = (rides?.items.prefix(args.contains("-sampleNoCache") ? 0 : 3)).map { $0.map { Self.sampleDetail($0.id) } } ?? []
+    }
+
+    /// Debug only: `-sampleNoLedger` (never received), `-sampleLedgerEmpty`; otherwise six expenses, the second a fuel fill.
+    private func useSampleLedger(_ args: [String]) {
+        if args.contains("-sampleNoLedger") { ledger = nil; return }
+        if args.contains("-sampleLedgerEmpty") { ledger = WatchLedger(); return }
+        let now = Date.now
+        let rows: [(String, Int, Bool, Double)] = [("food", 18_000, false, 1), ("fuel", 410_050, true, 3), ("parking", 4_000, false, 30),
+                                                   ("parts", 999_999_900, false, 50), ("other", 25_000, false, 200), ("food", 12_000, false, 900)]
+        let entries = rows.enumerated().map { i, r in
+            WatchLedger.Entry(id: Self.sampleID("expense\(i)"), at: now.addingTimeInterval(-r.3 * 3_600), category: r.0, amountMinor: r.1, fuel: r.2, updatedAt: now.addingTimeInterval(-r.3 * 3_600))
+        }
+        ledger = WatchLedger(entries: entries, weekMinor: 432_050)
     }
 
     private static func sampleRides() -> [WatchRides.Item] {
@@ -129,6 +157,28 @@ final class WatchLink: NSObject, WCSessionDelegate {
         queue(OutboxEntry(id: UUID(), kind: .odometer, at: .now, km: km))
     }
 
+    /// Only what changed is sent: nil leaves the amount or the category as it is.
+    @discardableResult
+    func editExpense(_ target: UUID, amountMinor: Int? = nil, category: String? = nil) -> OutboxEntry {
+        var e = OutboxEntry(id: UUID(), kind: .expenseEdit, at: .now, category: category, amountMinor: amountMinor)
+        e.target = target
+        return queue(e)
+    }
+
+    @discardableResult
+    func deleteExpense(_ target: UUID) -> OutboxEntry {
+        var e = OutboxEntry(id: UUID(), kind: .expenseDelete, at: .now)
+        e.target = target
+        Haptic.confirmDelete()   // the delete haptic (Q3), not the saved one too
+        return queue(e, haptic: false)
+    }
+
+    /// CHANGED ON PHONE is shown once: leaving the money list clears it.
+    func clearChangedOnPhone() {
+        outbox.entries.removeAll { $0.kind == .expenseEdit && $0.state == .refused }
+        outbox.save()
+    }
+
     func retry(_ id: UUID) {
         guard let i = outbox.entries.firstIndex(where: { $0.id == id }) else { return }
         outbox.entries[i].state = .queued
@@ -142,12 +192,12 @@ final class WatchLink: NSObject, WCSessionDelegate {
         outbox.save()
     }
 
-    private func queue(_ entry: OutboxEntry) -> OutboxEntry {
+    private func queue(_ entry: OutboxEntry, haptic: Bool = true) -> OutboxEntry {
         phoneNear = WCSession.default.isReachable
         outbox.entries.append(entry)
         outbox.save()
         WCSession.default.transferUserInfo(entry.message.userInfo)
-        Haptic.saved(phoneNear: phoneNear)
+        if haptic { Haptic.saved(phoneNear: phoneNear) }
         return entry
     }
 

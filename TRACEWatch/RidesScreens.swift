@@ -42,7 +42,6 @@ struct RideDetailView: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
         ScrollView {
             VStack(spacing: 6) {
                 if let r = link.rides?.items.first(where: { $0.id == id }) {
@@ -57,17 +56,13 @@ struct RideDetailView: View {
                         StatTile(value: String(format: "%.0f", r.avgKph), unit: "AVG KM/H")
                         StatTile(value: String(format: "%.0f", r.maxKph), unit: "MAX KM/H")
                     }
-                    route.id("route")
+                    route
                 } else {
                     Text("NOT ON PHONE ANY MORE").caption().padding(.top, 20)
                 }
             }.padding(.horizontal, 4)
         }
-        .onAppear {   // debug only
-            let a = ProcessInfo.processInfo.arguments
-            if a.contains("-scrollRoute") { proxy.scrollTo("route", anchor: a.contains("-scrollBottom") ? .bottom : .top) }
-        }
-        }
+        .debugScrollAnchor()
         .navigationTitle("RIDE").navigationBarTitleDisplayMode(.inline)
         .task(id: attempt) {
             guard !{ if case .ready = load { true } else { false } }() else { return }
