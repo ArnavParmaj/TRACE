@@ -26,13 +26,18 @@ enum WatchInbox {
 
     static func pending() -> [(file: URL, info: [String: Any])] {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "plist" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { f in
+        return files.filter { $0.pathExtension == "plist" }.compactMap { f -> (file: URL, info: [String: Any])? in
             guard let d = try? Data(contentsOf: f),
                   let info = (try? PropertyListSerialization.propertyList(from: d, format: nil)) as? [String: Any] else {
                 try? FileManager.default.removeItem(at: f)   // unreadable: nothing to retry
                 return nil
             }
             return (f, info)
+        }
+        // Oldest first by when the rider acted, so two edits to one expense apply in the order they were made.
+        .sorted { a, b in
+            let x = a.info["at"] as? TimeInterval ?? 0, y = b.info["at"] as? TimeInterval ?? 0
+            return x != y ? x < y : a.file.lastPathComponent < b.file.lastPathComponent
         }
     }
 

@@ -12,6 +12,7 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var intervalKm: Int?
         var intervalDays: Int?
         var snoozedUntil: Date?
+        func isSnoozed(at now: Date) -> Bool { snoozedUntil.map { $0 > now } ?? false }
     }
     struct Doc: Codable, Equatable, Sendable {
         var id: UUID?
@@ -90,6 +91,12 @@ extension WidgetSnapshot {
 
     func justLogged(at now: Date) -> Bool {
         loggedAt.map { (0..<Self.loggedForS).contains(now.timeIntervalSince($0)) } ?? false
+    }
+
+    /// One task's due state, as the Bike tab words it. Snoozing does not change it (decision 97).
+    func status(of t: Task, at now: Date, calendar: Calendar = .current) -> DueStatus {
+        Due.service(lastDoneOdoKm: t.lastDoneOdoKm, lastDoneAt: t.lastDoneAt, intervalKm: t.intervalKm, intervalDays: t.intervalDays,
+                    odometerKm: odometerKm, now: now, soonShare: soonShare, calendar: calendar)
     }
 
     /// Every active task and document, most urgent first. Urgency comes from `Due`, the same

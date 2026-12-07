@@ -37,11 +37,12 @@ struct RowCell: View {
     var value: String?
     var valueColor = Color.ink
     var alarm = false
+    var titleLines = 1
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.oswald(18, .semibold)).tracking(1).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
-                if let detail { Text(detail).font(.condensed(11)).tracking(1).foregroundStyle(Color.inkMuted).lineLimit(1) }
+                Text(title).font(.oswald(18, .semibold)).tracking(1).foregroundStyle(Color.ink).lineLimit(titleLines).minimumScaleFactor(0.7)
+                if let detail { Text(detail).font(.condensed(11)).tracking(1).foregroundStyle(Color.inkMuted).lineLimit(1).minimumScaleFactor(0.7) }
             }
             Spacer(minLength: 0)
             if let value { Text(value).font(.oswald(18, .semibold)).foregroundStyle(valueColor).lineLimit(1) }
@@ -108,4 +109,11 @@ struct CheckMark: View {
 extension Text {
     /// The small grey caption used under figures.
     func caption() -> some View { font(.condensed(11)).tracking(1).foregroundStyle(Color.inkMuted) }
+}
+
+extension View {
+    /// Debug only: `-scrollBottom` opens a scrolling screen at its end, so the simulator can show it.
+    func debugScrollAnchor() -> some View {
+        defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-scrollBottom") ? .bottom : .top)
+    }
 }

@@ -243,4 +243,74 @@ private struct Boom: Error {}
         #expect(e.message.id == e.id)
         #expect(WatchMessage(userInfo: e.message.userInfo)?.id == e.id)
     }
+
+    @Test func aRefusedEntryIsRefusedNotSavedAndNeverGoesBack() {
+        var o = Outbox(entries: [entry()])
+        let id = o.entries[0].id
+        o.reconcile(acked: [id], rejected: [id])   // the phone acks a refusal too
+        #expect(o.entries[0].state == .refused)
+        o.set(id, .sent)
+        o.reconcile(acked: [], now: t.addingTimeInterval(48 * 3600))
+        #expect(o.entries[0].state == .refused)
+    }
+
+    @Test func bikeEntriesBuildTheirMessages() {
+        let task = UUID()
+        var d = OutboxEntry(id: UUID(), kind: .taskDone, at: t); d.taskID = task
+        var s = OutboxEntry(id: UUID(), kind: .snooze, at: t); s.taskID = task
+        #expect(d.message == .taskDone(id: d.id, taskID: task, odometerKm: nil, at: t))
+        #expect(s.message == .snooze(id: s.id, taskID: task, days: WatchSnooze.days, at: t))
+    }
+
+    @Test func aPendingDoneClearsTheTaskAndASavedOneLeavesItToThePhone() {
+        let id = UUID()
+        var snap = WidgetSnapshot(hasBike: true, odometerKm: 2_000, tasks: [.init(id: id, label: "Chain", lastDoneOdoKm: 1_000, lastDoneAt: t, intervalKm: 500)])
+        #expect(snap.status(of: snap.tasks[0], at: t).urgency == .overdue)
+        var e = OutboxEntry(id: UUID(), kind: .taskDone, at: t); e.taskID = id
+        var o = Outbox(entries: [e])
+        let shown = o.applying(to: snap)
+        #expect(shown.status(of: shown.tasks[0], at: t).urgency == .ok)
+        o.set(e.id, .failed)
+        #expect(o.applying(to: snap) == snap)   // a failed entry shows nothing: the task is still due
+        snap.tasks[0].lastDoneOdoKm = nil
+        o.set(e.id, .sent)
+        o.entries[0].state = .saved
+        #expect(o.applying(to: snap) == snap)   // saved: the phone's snapshot is the truth
+    }
+
+    @Test func aPendingSnoozeHidesTheTaskFromTheRing() {
+        let id = UUID()
+        let snap = WidgetSnapshot(hasBike: true, odometerKm: 2_000, tasks: [.init(id: id, label: "Chain", lastDoneOdoKm: 1_000, lastDoneAt: t, intervalKm: 500)])
+        var e = OutboxEntry(id: UUID(), kind: .snooze, at: t); e.taskID = id
+        let shown = Outbox(entries: [e]).applying(to: snap)
+        #expect(shown.tasks[0].isSnoozed(at: t) && shown.dueLines(at: t).isEmpty)
+    }
+
+    @Test func aTaskWithAnEntryOnItsWayOffersNothingTwice() {
+        let id = UUID()
+        var e = OutboxEntry(id: UUID(), kind: .taskDone, at: t); e.taskID = id
+        var o = Outbox(entries: [e])
+        for state in [OutboxEntry.State.queued, .sent, .failed] { o.entries[0].state = state; #expect(o.pending(for: id) != nil) }
+        for state in [OutboxEntry.State.saved, .refused] { o.entries[0].state = state; #expect(o.pending(for: id) == nil) }
+        #expect(Outbox(entries: [e]).pending(for: UUID()) == nil)
+    }
+
+    @Test func theOdometerNeverGoesBelowTheCurrentReading() {
+        #expect(WatchOdometer.adjust(12_460, by: 3, step: 1, floor: 12_460) == (12_463, false))
+        #expect(WatchOdometer.adjust(12_463, by: -10, step: 1, floor: 12_460) == (12_460, true))
+        #expect(WatchOdometer.adjust(12_460, by: -1, step: 100, floor: 12_460) == (12_460, true))
+        #expect(WatchOdometer.adjust(9_999_990, by: 5, step: 10, floor: 0) == (WatchOdometer.maxKm, true))
+        #expect(WatchOdometer.steps == [1, 10, 100])
+        #expect(WatchOdometer.nextStep(after: 100) == 1)
+    }
+
+    @Test func anOdometerEntryBuildsItsMessageAndShowsAtOnce() {
+        var e = OutboxEntry(id: UUID(), kind: .odometer, at: t); e.km = 12_470
+        #expect(e.message == .odometer(id: e.id, km: 12_470, at: t))
+        let snap = WidgetSnapshot(hasBike: true, odometerKm: 12_460)
+        #expect(Outbox(entries: [e]).applying(to: snap).odometerKm == 12_470)
+        e.state = .refused
+        #expect(Outbox(entries: [e]).applying(to: snap).odometerKm == 12_460)
+        #expect(Outbox(entries: [e]).refused.count == 1)
+    }
 }
