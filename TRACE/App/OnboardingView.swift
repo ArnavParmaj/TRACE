@@ -31,7 +31,7 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            ScrollView {
+            RevealScroll {
                 VStack(alignment: .leading, spacing: 14) {
                     switch step {
                     case 1: bikeStep
@@ -42,7 +42,6 @@ struct OnboardingView: View {
                 }
                 .padding(20)
             }
-            .scrollDismissesKeyboard(.interactively)
             bottomBar
         }
         .background(Color.ground.ignoresSafeArea())

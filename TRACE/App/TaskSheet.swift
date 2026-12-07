@@ -39,7 +39,7 @@ struct TaskSheet: View {
     var body: some View {
         VStack(spacing: 0) {
         SheetBar(title: isNew ? "NEW SERVICE TASK" : "SERVICE TASK")
-        ScrollView {
+        RevealScroll(target: pad.map { ScrollTarget($0) }) {
             VStack(alignment: .leading, spacing: 16) {
                 Text(isNew ? "ADD TASK" : label.uppercased())
                     .font(.oswald(28, .bold, relativeTo: .largeTitle)).tracking(1.6).foregroundStyle(Color.ink)
@@ -68,7 +68,6 @@ struct TaskSheet: View {
             }
             .padding(20)
         }
-        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if pad != nil { keypadPanel } else { SaveBar(isNew ? "SAVE TASK" : "SAVE CHANGES", enabled: canSave, action: save) }
         }
@@ -97,6 +96,7 @@ struct TaskSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
+        .id(field)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(value.isEmpty ? "empty" : value)

@@ -215,7 +215,7 @@ struct BikeEditSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "EDIT BIKE")
-            ScrollView {
+            RevealScroll {
                 VStack(alignment: .leading, spacing: 16) {
                     FieldBox("NAME", text: $name, prompt: "CB350")
                     FieldBox("REGISTRATION (OPTIONAL)", text: $registration, prompt: "MH 02 AB 1234")
@@ -224,7 +224,6 @@ struct BikeEditSheet: View {
                 }
                 .padding(20)
             }
-            .scrollDismissesKeyboard(.interactively)
             .pinnedSave("SAVE CHANGES", enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty) {
                 run {
                     let reg = registration.trimmingCharacters(in: .whitespaces)
@@ -310,6 +309,7 @@ struct FieldBox: View {
     let prompt: String
     var numeric = false
     @FocusState private var focused: Bool
+    @Environment(\.reveal) private var reveal
 
     init(_ label: String, text: Binding<String>, prompt: String, numeric: Bool = false) {
         self.label = label
@@ -325,6 +325,7 @@ struct FieldBox: View {
                 .font(.oswald(22, .medium)).foregroundStyle(Color.ink)
                 .keyboardType(numeric ? .numberPad : .default)
                 .focused($focused)
+                .onChange(of: focused) { _, on in if on { reveal(ScrollTarget(label, system: true)) } }
                 .submitLabel(.done)
                 .padding(.horizontal, 14).frame(minHeight: minTouch)
                 .overlay { Rectangle().stroke(focused ? Color.accent : Color.surfaceRule, lineWidth: focused ? 2 : 1) }
@@ -338,6 +339,7 @@ struct FieldBox: View {
                     }
                 }
         }
+        .id(label)
     }
 }
 
