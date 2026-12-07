@@ -11,10 +11,25 @@ final class WatchLink: NSObject, WCSessionDelegate {
     private(set) var snapshot = WidgetSnapshot.load()
     private(set) var outbox = Outbox.load()
     private(set) var phoneNear = false
+    /// Money and rides, each from its own context key and kept on the watch only (nil: never received).
+    /// The complication reads the App Group, not these, so no amount can reach a watch face (decision 103).
+    private(set) var ledger: WatchLedger? = WatchLink.loaded(WatchContext.ledgerKey)
+    private(set) var rides: WatchRides? = WatchLink.loaded(WatchContext.ridesKey)
+    /// The routes of the last 10 rides opened, oldest first, so they open with the phone away.
+    private(set) var details: [WatchRideDetail] = WatchLink.loaded("rideDetails") ?? []
+    static let detailsKey = "rideDetails"
+    static let keepDetails = 10
     /// What the screens show: the phone's snapshot plus what the rider just confirmed (see `Outbox.applying`).
     var display: WidgetSnapshot { outbox.applying(to: snapshot) }
 
     private override init() { super.init() }
+
+    private static func loaded<T: Decodable>(_ key: String) -> T? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+    private static func store<T: Encodable>(_ value: T, _ key: String) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
+    }
 
     func start() {
         WCSession.default.delegate = self
@@ -50,6 +65,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         if args.contains("-sampleNoTasks") { s.tasks = [] }
         if args.contains("-sampleNoDocs") { s.docs = [] }
         snapshot = s
+        useSampleRides(args)
         outbox = Outbox(entries: [])
         let chain = Self.sampleID("Chain lube")
         if args.contains("-samplePending") { outbox.entries = [OutboxEntry(id: UUID(), kind: .taskDone, at: now, taskID: chain, label: "Chain lube")] }
@@ -58,6 +74,33 @@ final class WatchLink: NSObject, WCSessionDelegate {
             e.state = .refused
             outbox.entries = [e]
         }
+    }
+
+    /// Debug only: `-sampleNoRides` (never received), `-sampleRidesEmpty`; otherwise five rides, the first three cached.
+    private func useSampleRides(_ args: [String]) {
+        rides = args.contains("-sampleNoRides") ? nil : WatchRides(items: args.contains("-sampleRidesEmpty") ? [] : Self.sampleRides())
+        details = (rides?.items.prefix(args.contains("-sampleNoCache") ? 0 : 3)).map { $0.map { Self.sampleDetail($0.id) } } ?? []
+    }
+
+    private static func sampleRides() -> [WatchRides.Item] {
+        let now = Date.now
+        let names = ["Lonavala chai run", "Bandra → Lonavala via the old Khopoli ghat road", "Sat 6 Dec", "R", "Pune → Mahabaleshwar"]
+        return names.enumerated().map { i, name in
+            let start = now.addingTimeInterval(-Double(i + 1) * 86_400 * 2)
+            let km = [42_300, 118_900, 6_400, 212_000, 87_500][i]
+            return .init(id: sampleID("ride\(i)"), name: name, startedAt: start, endedAt: start.addingTimeInterval(Double(km) / 11),
+                         distanceM: km, movingS: km / 14, elapsedS: km / 11, climbM: [310, 1_240, 12, 2_980, 640][i],
+                         avgKph: [51, 63, 38, 71, 55][i], maxKph: [96, 118, 61, 142, 104][i])
+        }
+    }
+
+    private static func sampleDetail(_ id: UUID) -> WatchRideDetail {
+        let poly = (0..<120).flatMap { i -> [Double] in
+            let a = Double(i) / 120 * 5 * .pi
+            return [18.5 + 0.02 * Double(i) / 120 + 0.004 * sin(a), 73.8 + 0.03 * Double(i) / 120 + 0.006 * cos(a * 0.7)]
+        }
+        let elev = (0..<60).flatMap { i in [Double(i) * 0.7, 560 + 90 * sin(Double(i) / 9)] }
+        return .init(id: id, poly: poly, elev: elev)
     }
 
     // MARK: Entering
@@ -108,7 +151,54 @@ final class WatchLink: NSObject, WCSessionDelegate {
         return entry
     }
 
+    // MARK: Ride detail
+
+    enum DetailResult: Equatable { case ready(WatchRideDetail), phoneNeeded, none }
+
+    func cachedDetail(_ id: UUID) -> WatchRideDetail? { details.first { $0.id == id } }
+
+    /// A cached route at once; otherwise ask the phone, which only answers while it is reachable.
+    /// Gives up after `timeout` so a phone that went away mid-answer cannot leave the screen waiting.
+    func detail(of id: UUID, timeout: Duration = .seconds(8)) async -> DetailResult {
+        if let d = cachedDetail(id) { return .ready(d) }
+        let s = WCSession.default
+        guard s.activationState == .activated, s.isReachable else { return .phoneNeeded }
+        let result: DetailResult = await withCheckedContinuation { c in
+            let once = Once(c)
+            s.sendMessage(["kind": WatchRideDetail.requestKind, "ride": id.uuidString], replyHandler: { reply in
+                guard reply["ok"] as? Bool == true, let d = reply["detail"] as? Data, let detail = try? JSONDecoder().decode(WatchRideDetail.self, from: d) else {
+                    once.finish(reply["error"] as? String == "gone" ? .none : .phoneNeeded); return
+                }
+                once.finish(.ready(detail))
+            }, errorHandler: { _ in once.finish(.phoneNeeded) })
+            Task { try? await Task.sleep(for: timeout); once.finish(.phoneNeeded) }
+        }
+        if case let .ready(d) = result {
+            details.removeAll { $0.id == d.id }
+            details = Array((details + [d]).suffix(Self.keepDetails))
+            Self.store(details, Self.detailsKey)
+        }
+        return result
+    }
+
     // MARK: Receiving
+
+    /// Every key the phone sent: a context carries the snapshot, the ledger and the rides together.
+    private func apply(context ctx: [String: Any]) {
+        let dec = JSONDecoder()
+        if let d = ctx[WatchContext.ledgerKey] as? Data, let l = try? dec.decode(WatchLedger.self, from: d) {
+            ledger = l
+            Self.store(l, WatchContext.ledgerKey)
+        }
+        if let d = ctx[WatchContext.ridesKey] as? Data, let r = try? dec.decode(WatchRides.self, from: d) {
+            rides = r
+            Self.store(r, WatchContext.ridesKey)
+            let live = Set(r.items.map(\.id))
+            details.removeAll { !live.contains($0.id) }   // a ride deleted on the phone leaves the cache too
+            Self.store(details, Self.detailsKey)
+        }
+        if let d = ctx[WatchContext.snapshotKey] as? Data { apply(d) }
+    }
 
     private func apply(_ data: Data) {
         guard let s = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) else { return }
@@ -122,13 +212,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         nonisolated(unsafe) let ctx = session.receivedApplicationContext
         Task { @MainActor in
-            if let d = ctx[WatchContext.snapshotKey] as? Data { self.apply(d) }
+            self.apply(context: ctx)
             self.phoneNear = WCSession.default.isReachable
         }
     }
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext ctx: [String: Any]) {
         nonisolated(unsafe) let c = ctx
-        Task { @MainActor in if let d = c[WatchContext.snapshotKey] as? Data { self.apply(d) } }
+        Task { @MainActor in self.apply(context: c) }
     }
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         Task { @MainActor in self.phoneNear = WCSession.default.isReachable }
@@ -142,6 +232,17 @@ final class WatchLink: NSObject, WCSessionDelegate {
             self.outbox.set(id, failed ? .failed : .sent)
             self.outbox.save()
         }
+    }
+}
+
+/// Resumes a continuation exactly once, whichever of the reply, the error or the timeout comes first.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<WatchLink.DetailResult, Never>?
+    init(_ c: CheckedContinuation<WatchLink.DetailResult, Never>) { continuation = c }
+    func finish(_ r: WatchLink.DetailResult) {
+        lock.lock(); let c = continuation; continuation = nil; lock.unlock()
+        c?.resume(returning: r)
     }
 }
 

@@ -18,6 +18,7 @@ enum Route: Hashable {
     case task(UUID)
     case markDone(UUID)
     case odometer, docs
+    case rides, ride(UUID)
 }
 
 /// What the rider sees about an entry's journey: sent, queued, saved.
@@ -46,6 +47,8 @@ struct HomeView: View {
         if a.contains("-openOdometer") { return [.glance, .odometer] }
         if a.contains("-openDocs") { return [.glance, .docs] }
         if a.contains("-openOutbox") { return [.outbox] }
+        if a.contains("-openRides") { return [.rides] }
+        if let i = a.firstIndex(of: "-openRide"), i + 1 < a.count { return [.rides, .ride(WatchLink.sampleID("ride\(a[i + 1])"))] }
         return []
     }
 
@@ -62,6 +65,7 @@ struct HomeView: View {
                                 .overlay(Circle().stroke(Color.accent, lineWidth: 2))
                         }.buttonStyle(PressStyle()).accessibilityLabel("Add expense")
                     }
+                    NavigationLink(value: Route.rides) { Pill(text: "RIDES", kind: .secondary, size: 18) }.buttonStyle(PressStyle())
                     footer
                 }
                 .padding(.horizontal, 4)
@@ -71,6 +75,8 @@ struct HomeView: View {
                 case .glance: GlanceView(snapshot: link.display)
                 case .odometer: OdometerView(snapshot: link.display) { entry, line in path = [.saved(entry.id, line: line)] }
                 case .docs: DocsView(snapshot: link.display)
+                case .rides: RidesListView()
+                case .ride(let id): RideDetailView(id: id)
                 case .task(let id): TaskView(id: id, snapshot: link.display) { entry, title, line in path = [.saved(entry.id, line: line, title: title)] }
                 case .markDone(let id): MarkDoneView(id: id, snapshot: link.display) { entry, line in path = [.saved(entry.id, line: line, title: "DONE")] }
                 case .outbox: OutboxView()
