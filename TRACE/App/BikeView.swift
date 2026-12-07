@@ -325,7 +325,7 @@ struct FieldBox: View {
                 .font(.oswald(22, .medium)).foregroundStyle(Color.ink)
                 .keyboardType(numeric ? .numberPad : .default)
                 .focused($focused)
-                .onChange(of: focused) { _, on in if on { reveal(ScrollTarget(label, system: true)) } }
+                .onChange(of: focused) { _, on in if on { reveal(ScrollTarget(label)) } }
                 .submitLabel(.done)
                 .padding(.horizontal, 14).frame(minHeight: minTouch)
                 .overlay { Rectangle().stroke(focused ? Color.accent : Color.surfaceRule, lineWidth: focused ? 2 : 1) }
@@ -403,6 +403,7 @@ struct SaveBar: View {
 
     var body: some View {
         PrimaryButton(title, enabled: enabled, action: action)
+            .hiddenWhileKeyboardUp()
             .padding(.horizontal, 20).padding(.vertical, 12)
             .background(Color.ground)
             .overlay(alignment: .top) { Rectangle().fill(Color.surfaceRule).frame(height: 1) }
