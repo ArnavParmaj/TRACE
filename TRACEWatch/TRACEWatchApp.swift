@@ -19,6 +19,7 @@ enum Route: Hashable {
     case markDone(UUID)
     case odometer, docs
     case rides, ride(UUID)
+    case money, expense(UUID), editAmount(UUID), editCategory(UUID)
 }
 
 /// What the rider sees about an entry's journey: sent, queued, saved.
@@ -48,6 +49,10 @@ struct HomeView: View {
         if a.contains("-openDocs") { return [.glance, .docs] }
         if a.contains("-openOutbox") { return [.outbox] }
         if a.contains("-openRides") { return [.rides] }
+        if a.contains("-openMoney") { return [.money] }
+        if let i = a.firstIndex(of: "-openExpense"), i + 1 < a.count { return [.money, .expense(WatchLink.sampleID("expense\(a[i + 1])"))] }
+        if let i = a.firstIndex(of: "-openEditAmount"), i + 1 < a.count { let id = WatchLink.sampleID("expense\(a[i + 1])"); return [.money, .expense(id), .editAmount(id)] }
+        if let i = a.firstIndex(of: "-openEditCategory"), i + 1 < a.count { let id = WatchLink.sampleID("expense\(a[i + 1])"); return [.money, .expense(id), .editCategory(id)] }
         if let i = a.firstIndex(of: "-openRide"), i + 1 < a.count { return [.rides, .ride(WatchLink.sampleID("ride\(a[i + 1])"))] }
         return []
     }
@@ -65,11 +70,15 @@ struct HomeView: View {
                                 .overlay(Circle().stroke(Color.accent, lineWidth: 2))
                         }.buttonStyle(PressStyle()).accessibilityLabel("Add expense")
                     }
-                    NavigationLink(value: Route.rides) { Pill(text: "RIDES", kind: .secondary, size: 18) }.buttonStyle(PressStyle())
+                    HStack(spacing: 6) {
+                        NavigationLink(value: Route.rides) { Pill(text: "RIDES", kind: .secondary, size: 17) }.buttonStyle(PressStyle())
+                        NavigationLink(value: Route.money) { Pill(text: "MONEY", kind: .secondary, size: 17) }.buttonStyle(PressStyle())
+                    }
                     footer
                 }
                 .padding(.horizontal, 4)
             }
+            .debugScrollAnchor()
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .glance: GlanceView(snapshot: link.display)
@@ -77,6 +86,10 @@ struct HomeView: View {
                 case .docs: DocsView(snapshot: link.display)
                 case .rides: RidesListView()
                 case .ride(let id): RideDetailView(id: id)
+                case .money: MoneyListView()
+                case .expense(let id): ExpenseView(id: id) { entry, title, line in path = [.saved(entry.id, line: line, title: title)] }
+                case .editAmount(let id): EditAmountView(id: id) { entry, line in path = [.saved(entry.id, line: line, title: "EDITED")] }
+                case .editCategory(let id): EditCategoryView(id: id) { entry, line in path = [.saved(entry.id, line: line, title: "EDITED")] }
                 case .task(let id): TaskView(id: id, snapshot: link.display) { entry, title, line in path = [.saved(entry.id, line: line, title: title)] }
                 case .markDone(let id): MarkDoneView(id: id, snapshot: link.display) { entry, line in path = [.saved(entry.id, line: line, title: "DONE")] }
                 case .outbox: OutboxView()
@@ -248,11 +261,24 @@ struct MarkDoneView: View {
 @MainActor @Observable final class AmountDraft {
     static let shared = AmountDraft()
     var rupees = 250
+    init(rupees: Int = 250) { self.rupees = rupees }
 }
 
 /// Crown sets the amount; tapping the dial cycles the step 1, 10, 100, 1000.
 struct AmountView: View {
     private let draft = AmountDraft.shared
+    var body: some View {
+        AmountDial(draft: draft) {
+            NavigationLink(value: Route.presets) { Pill(text: "PRESETS", kind: .secondary, size: 15) }.buttonStyle(PressStyle())
+            NavigationLink(value: Route.category(rupees: draft.rupees)) { Pill(text: "NEXT", size: 18) }.buttonStyle(PressStyle())
+        }
+    }
+}
+
+/// The amount dial and its crown; the buttons under it are the caller's (add: PRESETS and NEXT, edit: SAVE).
+struct AmountDial<Buttons: View>: View {
+    let draft: AmountDraft
+    @ViewBuilder let buttons: () -> Buttons
     @State private var step = 1
     @State private var crown = 0.0
     @State private var lastWhole = 0   // the crown is continuous: count whole units, never lose the fraction
@@ -271,10 +297,7 @@ struct AmountView: View {
             .digitalCrownRotation($crown, from: 0, through: 100, by: 1, sensitivity: .low, isContinuous: true, isHapticFeedbackEnabled: true)
             .accessibilityLabel("Amount \(rupees) rupees, step \(step). Tap to change the step.")
             Text("STEP ₹\(step.formatted()) · TAP NUMBER").caption()
-            HStack(spacing: 6) {
-                NavigationLink(value: Route.presets) { Pill(text: "PRESETS", kind: .secondary, size: 15) }.buttonStyle(PressStyle())
-                NavigationLink(value: Route.category(rupees: rupees)) { Pill(text: "NEXT", size: 18) }.buttonStyle(PressStyle())
-            }
+            HStack(spacing: 6) { buttons() }
         }
         .padding(.horizontal, 4)
         .onChange(of: crown) { _, new in
@@ -354,7 +377,7 @@ struct OutboxView: View {
                 ForEach(link.outbox.entries.filter { $0.state != .saved }) { e in
                     VStack(spacing: 6) {
                         RowCell(title: outboxTitle(e),
-                                detail: e.state == .refused && e.kind == .odometer ? "REFUSED · TOO LOW" : e.state.rawValue.uppercased(), alarm: e.state == .failed || e.state == .refused)
+                                detail: e.state == .refused && e.kind == .odometer ? "REFUSED · TOO LOW" : e.state == .refused && e.kind == .expenseEdit ? "CHANGED ON PHONE" : e.state.rawValue.uppercased(), alarm: e.state == .failed || e.state == .refused)
                         if e.state == .refused {
                             Button { Haptic.confirmDelete(); link.discard(e.id) } label: { Pill(text: "DISCARD", kind: .secondary, size: 16) }.buttonStyle(PressStyle(haptic: false))
                         }
@@ -377,6 +400,8 @@ private func outboxTitle(_ e: OutboxEntry) -> String {
     case .taskDone: "DONE · \(e.label ?? "TASK")"
     case .snooze: "SNOOZE · \(e.label ?? "TASK")"
     case .odometer: "ODOMETER"
+    case .expenseEdit: e.amountMinor.map { "EDIT \(Money.format($0))" } ?? "EDIT \((e.category ?? "").uppercased())"
+    case .expenseDelete: "DELETE EXPENSE"
     }
 }
 

@@ -110,3 +110,10 @@ extension Text {
     /// The small grey caption used under figures.
     func caption() -> some View { font(.condensed(11)).tracking(1).foregroundStyle(Color.inkMuted) }
 }
+
+extension View {
+    /// Debug only: `-scrollBottom` opens a scrolling screen at its end, so the simulator can show it.
+    func debugScrollAnchor() -> some View {
+        defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-scrollBottom") ? .bottom : .top)
+    }
+}
