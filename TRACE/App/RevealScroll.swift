@@ -25,6 +25,7 @@ struct RevealScroll<Content: View>: View {
     var target: ScrollTarget?
     @ViewBuilder let content: Content
     @State private var active: ScrollTarget?
+    @State private var pending = false   // a scroll is waiting for the viewport to finish resizing
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -32,7 +33,10 @@ struct RevealScroll<Content: View>: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: target) { _, new in set(proxy, new) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                    if let active { proxy.scrollTo(active.id, anchor: active.anchor) }
+                    // One animated scroll, on the keyboard's own curve and length, once the viewport has its new size.
+                    guard let active else { return }
+                    pending = false
+                    withAnimation(Self.curve) { proxy.scrollTo(active.id, anchor: active.anchor) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                     if target == nil { active = nil }
@@ -43,10 +47,23 @@ struct RevealScroll<Content: View>: View {
     }
 
     private func set(_ proxy: ScrollViewProxy, _ t: ScrollTarget?) {
+        let viewportSettled = active != nil   // keypad already open: switching fields resizes nothing
         active = t
         guard let t else { return }
-        withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(t.id, anchor: t.anchor) }
+        if viewportSettled {
+            withAnimation(Self.curve) { proxy.scrollTo(t.id, anchor: t.anchor) }
+            return
+        }
+        // Opening: the viewport is about to shrink, so wait for it (one move, not two); fall back if it never does.
+        pending = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            if pending, active == t { pending = false; withAnimation(Self.curve) { proxy.scrollTo(t.id, anchor: t.anchor) } }
+        }
     }
+
+    /// The system keyboard's feel: ease-out over 0.25 s.
+    static var curve: Animation { .easeOut(duration: 0.25) }
 }
 
 /// Whether the system keyboard is up. A bar that appears after the keyboard (the keypad closing) still reads it right.
@@ -68,7 +85,7 @@ private struct HiddenWhileKeyboardUp: ViewModifier {
         let up = keyboard.up
         content
             .frame(height: up ? 0 : nil).opacity(up ? 0 : 1).clipped().accessibilityHidden(up)
-            .animation(.easeOut(duration: 0.2), value: up)
+            .animation(.easeOut(duration: 0.25), value: up)
     }
 }
 

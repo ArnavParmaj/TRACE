@@ -119,10 +119,11 @@ private struct ExpenseForm: View {
                 .padding(20)
             }
             if category != nil {
-                if keypadOpen && !noteFocused { keypad }
+                if keypadOpen && !noteFocused { keypad.transition(.move(edge: .bottom)) }
                 saveBar
             }
         }
+        .animation(.easeOut(duration: 0.25), value: keypadOpen)
         .alert("Delete this expense?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { run { if let existing { try ledger.delete(existing) }; onDone(false) } }
             Button("Cancel", role: .cancel) {}

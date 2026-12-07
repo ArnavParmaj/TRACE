@@ -70,8 +70,9 @@ struct TaskSheet: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in pad = nil } // system keyboard and glove keypad never stack
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if pad != nil { keypadPanel } else { SaveBar(isNew ? "SAVE TASK" : "SAVE CHANGES", enabled: canSave, action: save) }
+            if pad != nil { keypadPanel.transition(.move(edge: .bottom)) } else { SaveBar(isNew ? "SAVE TASK" : "SAVE CHANGES", enabled: canSave, action: save) }
         }
+        .animation(.easeOut(duration: 0.25), value: pad)
         }
         .alert("Remove \(label)?", isPresented: $confirmRemove) {
             Button("Remove") { run { try garage.remove(task); dismiss() } }
