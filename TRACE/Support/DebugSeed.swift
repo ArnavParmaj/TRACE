@@ -11,8 +11,28 @@ enum DebugSeed {
     /// `-watchSample log`: drops one watch LOG into the inbox as if the watch had sent it, so the
     /// phone side can be checked with no watch screen (S1.1). Debug only.
     static func watchSample(_ kind: String) {
-        guard kind == "log" else { return }
-        let m = WatchMessage.log(id: UUID(), at: .now)
+        let context = Store.shared.mainContext, user = LocalStubUser.load()
+        let garage = Garage(context: context, user: user)
+        if kind == "dueTask" {   // `-watchSample dueTask`: one overdue task to test the watch with; delete it in the Bike tab
+            guard let bike = try? garage.bike() else { return }
+            // Made overdue again on every call, so the same task can be marked done again.
+            let t = (try? garage.tasks(bike))?.first { $0.label == "TEST OVERDUE" } ?? ServiceTask(vehicleID: bike.id, kind: .custom, label: "TEST OVERDUE")
+            t.intervalKm = 500
+            t.lastDoneOdoKm = bike.odometerKm - 600
+            t.lastDoneAt = .now
+            t.snoozedUntil = nil
+            try? garage.save(t, for: bike)
+            WidgetFeed.refresh(context: context, recorder: nil)
+            return
+        }
+        let task = (try? garage.bike()).flatMap { try? garage.tasks($0).first }
+        let m: WatchMessage
+        switch kind {
+        case "log": m = .log(id: UUID(), at: .now)
+        case "taskDone": guard let task else { return }; m = .taskDone(id: UUID(), taskID: task.id, odometerKm: nil, at: .now)
+        case "snooze": guard let task else { return }; m = .snooze(id: UUID(), taskID: task.id, days: WatchSnooze.days, at: .now)
+        default: return
+        }
         WatchInbox.store(m.userInfo, id: m.id)
         PhoneLink.shared.drain()
     }

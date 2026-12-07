@@ -1,6 +1,6 @@
 # Apple Watch companion: plan
 
-**Status: PROPOSED. Planning only.** Nothing here is built, and no other document has
+**Status: APPROVED.** Nothing here is built, and no other document has
 been changed to match it. Every choice below was made by the owner on 2026-12-06; the
 items under "Docs to change on approval" are what must change if this plan is accepted.
 
@@ -80,6 +80,23 @@ Each wave is installable and testable on its own.
 4. **Ride mirror and remote.** When mirroring is on: live ride km, time and speed, plus
    pause, stop and mark a stop, over `sendMessage`. Recording and GPS stay on the phone.
    Needs a plan for the phone being out of reach. The Settings switch ships with this wave.
+
+5. **GPS gap-fill backup (decision 105).** After wave 4. The phone stays the recorder and
+   its points always win. The watch starts GPS (an `HKWorkoutSession`) only after the phone
+   has been silent for a few minutes, and records only the spans where the phone has no fix.
+   Each `RouteSample` gets a `source` field (phone or watch) and samples are de-duplicated by
+   timestamp. The watch's samples reach the phone after the ride and are merged into the
+   ride, which re-runs `RideRecorder`'s replay (`rebuild`, `writeTotals`, polyline) so
+   distance, stops and climb include the filled spans. A watch track with no phone gap, such
+   as a walk into a shop, is discarded. This amends decision 102: the watch still never
+   records on its own, it only backs the phone up.
+
+   Checked on the device (2026-12-06): the free Personal Team signs and installs a watch
+   app with the HealthKit entitlement, so an `HKWorkoutSession` is not blocked by signing.
+   Not yet checked: whether watchOS keeps GPS alive in the background for a long ride, and
+   the battery cost. A closed ride can take extra samples: replay already exists, but
+   `RouteSample` needs the `source` field (a defaulted property, a lightweight migration)
+   and stored stops need re-detecting over the filled spans.
 
 ## Wave 1 install spike
 

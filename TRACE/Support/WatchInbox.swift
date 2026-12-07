@@ -5,6 +5,7 @@ import Foundation
 /// file goes only after a successful save (WATCH-DESIGN §1). `acked` is what the watch reads back.
 enum WatchInbox {
     private static let ackKey = "watchAckedIDs"
+    private static let rejectKey = "watchRejectedIDs"
     /// Tests point these at a scratch folder and suite; the app uses the defaults.
     nonisolated(unsafe) static var directory = URL.applicationSupportDirectory.appending(path: "WatchInbox", directoryHint: .isDirectory)
     nonisolated(unsafe) static var defaults = UserDefaults.standard
@@ -25,13 +26,18 @@ enum WatchInbox {
 
     static func pending() -> [(file: URL, info: [String: Any])] {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "plist" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { f in
+        return files.filter { $0.pathExtension == "plist" }.compactMap { f -> (file: URL, info: [String: Any])? in
             guard let d = try? Data(contentsOf: f),
                   let info = (try? PropertyListSerialization.propertyList(from: d, format: nil)) as? [String: Any] else {
                 try? FileManager.default.removeItem(at: f)   // unreadable: nothing to retry
                 return nil
             }
             return (f, info)
+        }
+        // Oldest first by when the rider acted, so two edits to one expense apply in the order they were made.
+        .sorted { a, b in
+            let x = a.info["at"] as? TimeInterval ?? 0, y = b.info["at"] as? TimeInterval ?? 0
+            return x != y ? x < y : a.file.lastPathComponent < b.file.lastPathComponent
         }
     }
 
@@ -40,6 +46,17 @@ enum WatchInbox {
     /// The last 200 saved ids, oldest first. Also the de-dupe key for a redelivery.
     static var acked: [UUID] {
         (defaults.stringArray(forKey: ackKey) ?? []).compactMap(UUID.init)
+    }
+
+    /// Entries the phone refused. Kept so the next snapshot can tell the watch.
+    static var rejected: [UUID] {
+        (defaults.stringArray(forKey: rejectKey) ?? []).compactMap(UUID.init)
+    }
+
+    static func reject(_ id: UUID) {
+        var ids = defaults.stringArray(forKey: rejectKey) ?? []
+        ids.append(id.uuidString)
+        defaults.set(Array(ids.suffix(50)), forKey: rejectKey)
     }
 
     static func ack(_ id: UUID) {
