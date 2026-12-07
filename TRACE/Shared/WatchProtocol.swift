@@ -10,6 +10,9 @@ enum WatchMessage: Equatable, Sendable {
     /// Hide a task for `days` from the phone's today. The phone works out the date (decision 97).
     case snooze(id: UUID, taskID: UUID, days: Int, at: Date)
     case odometer(id: UUID, km: Int, at: Date)
+    /// Change an expense's amount or category (not both required). `at` is when the rider edited it.
+    case expenseEdit(id: UUID, target: UUID, amountMinor: Int?, category: String?, at: Date)
+    case expenseDelete(id: UUID, target: UUID, at: Date)
 
     var userInfo: [String: Any] {
         switch self {
@@ -25,6 +28,13 @@ enum WatchMessage: Equatable, Sendable {
             ["v": 1, "kind": "snooze", "id": id.uuidString, "task": taskID.uuidString, "days": days, "at": at.timeIntervalSince1970]
         case let .odometer(id, km, at):
             ["v": 1, "kind": "odometer", "id": id.uuidString, "km": km, "at": at.timeIntervalSince1970]
+        case let .expenseEdit(id, target, amount, category, at):
+            { var i: [String: Any] = ["v": 1, "kind": "expenseEdit", "id": id.uuidString, "target": target.uuidString, "at": at.timeIntervalSince1970]
+              i["amount"] = amount
+              i["category"] = category
+              return i }()
+        case let .expenseDelete(id, target, at):
+            ["v": 1, "kind": "expenseDelete", "id": id.uuidString, "target": target.uuidString, "at": at.timeIntervalSince1970]
         }
     }
 
@@ -46,20 +56,30 @@ enum WatchMessage: Equatable, Sendable {
         case "odometer":
             guard let km = i["km"] as? Int else { return nil }
             self = .odometer(id: id, km: km, at: at)
+        case "expenseEdit":
+            guard let ts = i["target"] as? String, let target = UUID(uuidString: ts) else { return nil }
+            self = .expenseEdit(id: id, target: target, amountMinor: i["amount"] as? Int, category: i["category"] as? String, at: at)
+        case "expenseDelete":
+            guard let ts = i["target"] as? String, let target = UUID(uuidString: ts) else { return nil }
+            self = .expenseDelete(id: id, target: target, at: at)
         default: return nil
         }
     }
 
     var id: UUID {
         switch self {
-        case let .log(id, _), let .expense(id, _, _, _), let .taskDone(id, _, _, _), let .snooze(id, _, _, _), let .odometer(id, _, _): id
+        case let .log(id, _), let .expense(id, _, _, _), let .taskDone(id, _, _, _), let .snooze(id, _, _, _), let .odometer(id, _, _),
+             let .expenseEdit(id, _, _, _, _), let .expenseDelete(id, _, _): id
         }
     }
 }
 
-/// The phone-to-watch application context: the widget snapshot, which holds no money.
+/// The phone-to-watch application context: the widget snapshot (no money), the ledger and the rides.
 enum WatchContext {
     static let snapshotKey = "snapshot"
+    /// Money and rides ride in their own keys, never in the snapshot (WATCH-DESIGN §0.4).
+    static let ledgerKey = "ledger"
+    static let ridesKey = "rides"
 }
 
 /// Snooze lengths the watch may ask for. The phone's own button is 7 days.

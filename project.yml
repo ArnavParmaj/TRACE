@@ -83,6 +83,7 @@ targets:
       - TRACE/Shared/LockLines.swift
       - TRACE/Shared/WatchProtocol.swift
       - TRACE/Shared/WatchOutbox.swift
+      - TRACE/Shared/WatchPayloads.swift
       - TRACE/Bike/Due.swift
       - TRACE/Design/Tokens.swift
       - TRACE/Design/Fonts

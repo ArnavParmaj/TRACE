@@ -8,7 +8,7 @@ enum WidgetFeed {
     static let minRideM = 500
 
     /// `recorder` nil (the capture intent, which has none): the ride part is kept as it was.
-    static func refresh(context: ModelContext, recorder: RideRecorder?, logged: Bool = false, now: Date = .now) {
+    static func refresh(context: ModelContext, recorder: RideRecorder?, logged: Bool = false, force: Bool = false, now: Date = .now) {
         let user = LocalStubUser.load()
         let old = WidgetSnapshot.load()
         var new = WidgetSnapshot(soonShare: Preferences.soonShare)
@@ -48,10 +48,13 @@ enum WidgetFeed {
         new.acked = WatchInbox.acked.suffix(50).map { $0 }
         new.rejected = WatchInbox.rejected
 
-        guard new != old else { return }
-        new.save()
-        WidgetCenter.shared.reloadAllTimelines()
-        PhoneLink.shared.push(new)
+        if new != old {
+            new.save()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        // Money and rides go to the watch whether or not the widget changed; the link skips an identical send.
+        PhoneLink.shared.push(new, ledger: WatchFeed.ledger(context: context, user: user, now: now),
+                              rides: WatchFeed.rides(context: context, user: user), force: force)
     }
 
     private static func lite(_ ride: Ride) -> WidgetSnapshot.RideLite {
